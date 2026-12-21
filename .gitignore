@@ -1,0 +1,6 @@
+.DS_Store
+
+# Built binary and release artifacts.
+/hirerelay
+/hirerelay.exe
+/dist/
