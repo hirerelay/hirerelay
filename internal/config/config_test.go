@@ -16,6 +16,7 @@ func TestDataDir(t *testing.T) {
 	t.Parallel()
 
 	home := filepath.Join("/", "home", "ana")
+	xdgDataHome := filepath.Join(t.TempDir(), "data")
 
 	tests := []struct {
 		name string
@@ -31,8 +32,8 @@ func TestDataDir(t *testing.T) {
 		},
 		{
 			name: "Linux uses XDG_DATA_HOME when set",
-			goos: "linux", home: home, env: map[string]string{"XDG_DATA_HOME": "/data"},
-			want: filepath.Join("/data", "hirerelay"),
+			goos: "linux", home: home, env: map[string]string{"XDG_DATA_HOME": xdgDataHome},
+			want: filepath.Join(xdgDataHome, "hirerelay"),
 		},
 		{
 			name: "Linux falls back to ~/.local/share",
