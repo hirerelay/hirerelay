@@ -1,0 +1,33 @@
+version: "2"
+
+run:
+  timeout: 3m
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - goheader
+    - misspell
+    - sloglint
+  settings:
+    depguard:
+      rules:
+        no-mocking-libraries:
+          deny:
+            - pkg: github.com/stretchr/testify/mock
+              desc: write a small hand-written fake instead
+            - pkg: github.com/golang/mock
+              desc: write a small hand-written fake instead
+            - pkg: go.uber.org/mock
+              desc: write a small hand-written fake instead
+            - pkg: github.com/vektra/mockery
+              desc: write a small hand-written fake instead
+    goheader:
+      template: "SPDX-License-Identifier: AGPL-3.0-only"
+    sloglint:
+      context: scope
+
+formatters:
+  enable:
+    - gofmt
