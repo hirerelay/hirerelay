@@ -45,8 +45,8 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 		t.Fatalf("open database: %v", err)
 	}
 
-	repository := repositories.NewJobRepository(database.Pool())
-	boardRepository := repositories.NewBoardRepository(database.Pool())
+	repository := repositories.NewJobRepository(database)
+	boardRepository := repositories.NewBoardRepository(database)
 	registry := tools.New(
 		services.NewJobService(repository),
 		services.NewWatchlistService(boardRepository),

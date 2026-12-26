@@ -7,17 +7,18 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/hirerelay/hirerelay/internal/db"
 	"github.com/hirerelay/hirerelay/internal/domain"
 )
 
 const boardColumns = `id, source, slug, company, added_at, fetched_at, fetch_error`
 
 type BoardRepository struct {
-	db *sql.DB
+	database *db.Database
 }
 
-func NewBoardRepository(db *sql.DB) *BoardRepository {
-	return &BoardRepository{db: db}
+func NewBoardRepository(database *db.Database) *BoardRepository {
+	return &BoardRepository{database: database}
 }
 
 // Add puts a board on the watchlist. If the board is on the watchlist already, Add updates its company name.
@@ -27,8 +28,16 @@ func (r *BoardRepository) Add(ctx context.Context, board domain.Board) (domain.B
 		ON CONFLICT (source, slug) DO UPDATE SET company = excluded.company
 		RETURNING ` + boardColumns
 
-	added, err := scanBoard(r.db.QueryRowContext(ctx, query, board.Source, board.Slug, board.Company))
-	if err != nil {
+	var added domain.Board
+
+	add := func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		added, err = scanBoard(tx.QueryRowContext(ctx, query, board.Source, board.Slug, board.Company))
+
+		return err
+	}
+
+	if err := r.database.Write(ctx, add); err != nil {
 		return domain.Board{}, fmt.Errorf("add board %s: %w", board, err)
 	}
 
@@ -39,24 +48,29 @@ func (r *BoardRepository) Add(ctx context.Context, board domain.Board) (domain.B
 func (r *BoardRepository) All(ctx context.Context) ([]domain.Board, error) {
 	const query = `SELECT ` + boardColumns + ` FROM boards ORDER BY company COLLATE NOCASE, id`
 
-	rows, err := r.db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("read the watchlist: %w", err)
-	}
-
-	defer func() { _ = rows.Close() }()
-
 	boards := make([]domain.Board, 0)
-	for rows.Next() {
-		board, err := scanBoard(rows)
+
+	list := func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query)
 		if err != nil {
-			return nil, fmt.Errorf("read the watchlist: %w", err)
+			return err
 		}
 
-		boards = append(boards, board)
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			board, err := scanBoard(rows)
+			if err != nil {
+				return err
+			}
+
+			boards = append(boards, board)
+		}
+
+		return rows.Err()
 	}
 
-	if err := rows.Err(); err != nil {
+	if err := r.database.Read(ctx, list); err != nil {
 		return nil, fmt.Errorf("read the watchlist: %w", err)
 	}
 
@@ -67,13 +81,20 @@ func (r *BoardRepository) All(ctx context.Context) ([]domain.Board, error) {
 func (r *BoardRepository) DeleteByID(ctx context.Context, id int64) error {
 	const query = `DELETE FROM boards WHERE id = ?`
 
-	result, err := r.db.ExecContext(ctx, query, id)
-	if err != nil {
-		return fmt.Errorf("remove board %d: %w", id, err)
+	var removed int64
+
+	remove := func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, query, id)
+		if err != nil {
+			return err
+		}
+
+		removed, err = result.RowsAffected()
+
+		return err
 	}
 
-	removed, err := result.RowsAffected()
-	if err != nil {
+	if err := r.database.Write(ctx, remove); err != nil {
 		return fmt.Errorf("remove board %d: %w", id, err)
 	}
 
@@ -92,7 +113,7 @@ func (r *BoardRepository) MarkFetched(ctx context.Context, id int64) error {
 		WHERE id = ?
 	`
 
-	if _, err := r.db.ExecContext(ctx, query, id); err != nil {
+	if err := r.database.Write(ctx, execStatement(query, id)); err != nil {
 		return fmt.Errorf("mark board %d fetched: %w", id, err)
 	}
 
@@ -103,7 +124,7 @@ func (r *BoardRepository) MarkFetched(ctx context.Context, id int64) error {
 func (r *BoardRepository) MarkFailed(ctx context.Context, id int64, message string) error {
 	const query = `UPDATE boards SET fetch_error = ? WHERE id = ?`
 
-	if _, err := r.db.ExecContext(ctx, query, message, id); err != nil {
+	if err := r.database.Write(ctx, execStatement(query, message, id)); err != nil {
 		return fmt.Errorf("mark board %d failed: %w", id, err)
 	}
 

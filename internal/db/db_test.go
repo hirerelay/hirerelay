@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -41,6 +42,42 @@ func open(t *testing.T, path string) *db.Database {
 	return database
 }
 
+type transactionFunc func(ctx context.Context, work db.TxFunc) error
+
+func exec(t *testing.T, transaction transactionFunc, query string, args ...any) error {
+	t.Helper()
+
+	run := func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
+	}
+
+	return transaction(t.Context(), run)
+}
+
+func scanRow(t *testing.T, transaction transactionFunc, dest []any, query string, args ...any) error {
+	t.Helper()
+
+	scan := func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, query, args...).Scan(dest...)
+	}
+
+	return transaction(t.Context(), scan)
+}
+
+func countRows(t *testing.T, database *db.Database, keyPattern string) int {
+	t.Helper()
+
+	var count int
+
+	err := scanRow(t, database.Read, []any{&count}, `SELECT count(*) FROM app_meta WHERE key LIKE ?`, keyPattern)
+	if err != nil {
+		t.Fatalf("count %s: %v", keyPattern, err)
+	}
+
+	return count
+}
+
 func TestOpen(t *testing.T) {
 	t.Parallel()
 
@@ -66,7 +103,7 @@ func TestOpen(t *testing.T) {
 		}
 	})
 
-	t.Run("uses WAL and enforces foreign keys", func(t *testing.T) {
+	t.Run("uses WAL, full synchronous commits and foreign keys", func(t *testing.T) {
 		t.Parallel()
 
 		database := open(t, dbPath(t))
@@ -80,13 +117,18 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("journal mode = %q, want wal", mode)
 		}
 
-		var foreignKeys int
-		if err := database.Pool().QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
-			t.Fatalf("foreign_keys: %v", err)
-		}
+		const full = 2
 
-		if foreignKeys != 1 {
-			t.Fatalf("foreign_keys = %d, want 1", foreignKeys)
+		wants := map[string]int{"synchronous": full, "foreign_keys": 1, "busy_timeout": 30000}
+		for pragma, want := range wants {
+			var got int
+			if err := scanRow(t, database.Write, []any{&got}, "PRAGMA "+pragma); err != nil {
+				t.Fatalf("%s: %v", pragma, err)
+			}
+
+			if got != want {
+				t.Errorf("%s = %d, want %d", pragma, got, want)
+			}
 		}
 	})
 
@@ -134,8 +176,7 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("first open: %v", err)
 		}
 
-		_, err = first.Pool().ExecContext(ctx, `INSERT INTO app_meta (key, value) VALUES ('probe', 'kept')`)
-		if err != nil {
+		if err := exec(t, first.Write, `INSERT INTO app_meta (key, value) VALUES ('probe', 'kept')`); err != nil {
 			t.Fatalf("insert: %v", err)
 		}
 
@@ -144,8 +185,9 @@ func TestOpen(t *testing.T) {
 		}
 
 		var value string
-		row := open(t, path).Pool().QueryRowContext(ctx, `SELECT value FROM app_meta WHERE key = 'probe'`)
-		if err := row.Scan(&value); err != nil {
+
+		err = scanRow(t, open(t, path).Read, []any{&value}, `SELECT value FROM app_meta WHERE key = 'probe'`)
+		if err != nil {
 			t.Fatalf("select after reopen: %v", err)
 		}
 
@@ -165,7 +207,7 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("first open: %v", err)
 		}
 
-		if _, err := first.Pool().ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", newer)); err != nil {
+		if err := exec(t, first.Write, fmt.Sprintf("PRAGMA user_version = %d", newer)); err != nil {
 			t.Fatalf("bump user_version: %v", err)
 		}
 
@@ -235,69 +277,285 @@ func TestOpen_concurrentCreation(t *testing.T) {
 	}
 }
 
-func TestDatabase_concurrentWriters(t *testing.T) {
+func TestDatabase_Write(t *testing.T) {
 	t.Parallel()
 
-	const (
-		writers = 4
-		rows    = 50
-	)
-
-	ctx := t.Context()
-	path := dbPath(t)
-	open(t, path)
-
-	var wg sync.WaitGroup
-	errs := make([]error, writers)
-
-	for w := range writers {
-		wg.Go(func() {
-			errs[w] = writeRows(ctx, path, w, rows)
-		})
-	}
-
-	wg.Wait()
-
-	for w, err := range errs {
-		if err != nil {
-			t.Fatalf("writer %d: %v", w, err)
+	insert := func(key string) db.TxFunc {
+		return func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO app_meta (key, value) VALUES (?, 'x')`, key)
+			return err
 		}
 	}
 
-	var count int
-	row := open(t, path).Pool().QueryRowContext(ctx, `SELECT count(*) FROM app_meta WHERE key LIKE 'writer-%'`)
-	if err := row.Scan(&count); err != nil {
-		t.Fatalf("count: %v", err)
-	}
+	t.Run("commits when the work returns no error", func(t *testing.T) {
+		t.Parallel()
 
-	if count != writers*rows {
-		t.Fatalf("rows = %d, want %d", count, writers*rows)
-	}
+		database := open(t, dbPath(t))
+		if err := database.Write(t.Context(), insert("kept")); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+
+		if count := countRows(t, database, "kept"); count != 1 {
+			t.Fatalf("rows = %d, want 1", count)
+		}
+	})
+
+	t.Run("rolls back and returns the error of the work", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+		errWork := errors.New("work failed")
+
+		failAfterInsert := func(ctx context.Context, tx *sql.Tx) error {
+			if err := insert("lost")(ctx, tx); err != nil {
+				return err
+			}
+
+			return errWork
+		}
+
+		if err := database.Write(t.Context(), failAfterInsert); !errors.Is(err, errWork) {
+			t.Fatalf("err = %v, want the error of the work", err)
+		}
+
+		if count := countRows(t, database, "lost"); count != 0 {
+			t.Fatalf("rows = %d, want 0", count)
+		}
+	})
+
+	t.Run("rolls back on a panic and gives the connection back", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+
+		panicAfterInsert := func(ctx context.Context, tx *sql.Tx) error {
+			if err := insert("lost")(ctx, tx); err != nil {
+				return err
+			}
+
+			panic("work panicked")
+		}
+
+		writeAndRecover := func() {
+			defer func() { _ = recover() }()
+
+			_ = database.Write(t.Context(), panicAfterInsert)
+		}
+
+		writeAndRecover()
+
+		if err := database.Write(t.Context(), insert("kept")); err != nil {
+			t.Fatalf("write after the panic: %v", err)
+		}
+
+		if lost, kept := countRows(t, database, "lost"), countRows(t, database, "kept"); lost != 0 || kept != 1 {
+			t.Fatalf("lost rows = %d, kept rows = %d, want 0 and 1", lost, kept)
+		}
+	})
+
+	t.Run("a transaction inside a transaction fails at once", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+
+		tests := []struct {
+			name         string
+			outer, inner transactionFunc
+		}{
+			{"write in write", database.Write, database.Write},
+			{"read in write", database.Write, database.Read},
+			{"write in read", database.Read, database.Write},
+			{"read in read", database.Read, database.Read},
+		}
+
+		for _, tt := range tests {
+			var innerErr error
+
+			nest := func(ctx context.Context, _ *sql.Tx) error {
+				innerErr = tt.inner(ctx, insert(tt.name))
+				return nil
+			}
+
+			if err := tt.outer(t.Context(), nest); err != nil {
+				t.Fatalf("%s: outer transaction: %v", tt.name, err)
+			}
+
+			if !errors.Is(innerErr, db.ErrNestedTransaction) {
+				t.Errorf("%s: inner err = %v, want ErrNestedTransaction", tt.name, innerErr)
+			}
+		}
+	})
+
+	t.Run("waits for the write connection no longer than the limit", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+		db.SetConnectionWait(database, 50*time.Millisecond)
+
+		held, release := make(chan struct{}), make(chan struct{})
+
+		holdConnection := func(context.Context, *sql.Tx) error {
+			close(held)
+			<-release
+
+			return nil
+		}
+
+		var wg sync.WaitGroup
+		wg.Go(func() { _ = database.Write(t.Context(), holdConnection) })
+
+		<-held
+
+		err := database.Write(t.Context(), insert("late"))
+
+		close(release)
+		wg.Wait()
+
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want a deadline error", err)
+		}
+	})
+
+	t.Run("writers of one process wait in a queue and all write", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			writers = 4
+			rows    = 50
+		)
+
+		database := open(t, dbPath(t))
+
+		var wg sync.WaitGroup
+		errs := make([]error, writers)
+
+		for w := range writers {
+			wg.Go(func() {
+				for i := range rows {
+					if err := database.Write(t.Context(), insert(fmt.Sprintf("writer-%d-%d", w, i))); err != nil {
+						errs[w] = err
+						return
+					}
+				}
+			})
+		}
+
+		wg.Wait()
+
+		if err := errors.Join(errs...); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+
+		if count := countRows(t, database, "writer-%"); count != writers*rows {
+			t.Fatalf("rows = %d, want %d", count, writers*rows)
+		}
+	})
+
+	t.Run("a writer of a different process waits for the open transaction and then writes", func(t *testing.T) {
+		t.Parallel()
+
+		path := dbPath(t)
+		first, second := open(t, path), open(t, path)
+		held, release := make(chan struct{}), make(chan struct{})
+
+		holdWriteLock := func(ctx context.Context, tx *sql.Tx) error {
+			if err := insert("first")(ctx, tx); err != nil {
+				return err
+			}
+
+			close(held)
+			<-release
+
+			return nil
+		}
+
+		var wg sync.WaitGroup
+
+		var firstErr error
+		wg.Go(func() { firstErr = first.Write(t.Context(), holdWriteLock) })
+
+		<-held
+
+		secondDone := make(chan error, 1)
+		go func() { secondDone <- second.Write(t.Context(), insert("second")) }()
+
+		select {
+		case err := <-secondDone:
+			t.Fatalf("the second writer did not wait for the open transaction: %v", err)
+		case <-time.After(200 * time.Millisecond):
+		}
+
+		close(release)
+		wg.Wait()
+
+		if err := errors.Join(firstErr, <-secondDone); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+
+		if first, second := countRows(t, first, "first"), countRows(t, first, "second"); first != 1 || second != 1 {
+			t.Fatalf("rows of the first writer = %d, of the second = %d, want 1 and 1", first, second)
+		}
+	})
 }
 
-func writeRows(ctx context.Context, path string, writer, rows int) (err error) {
-	database, err := db.Open(ctx, slog.New(slog.DiscardHandler), path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, database.Close()) }()
+func TestDatabase_Read(t *testing.T) {
+	t.Parallel()
 
-	for i := range rows {
-		tx, err := database.Pool().BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("begin: %w", err)
+	t.Run("cannot write", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+
+		if err := exec(t, database.Read, `INSERT INTO app_meta (key, value) VALUES ('read', 'x')`); err == nil {
+			t.Fatal("a read transaction wrote a row")
 		}
 
-		key := fmt.Sprintf("writer-%d-%d", writer, i)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO app_meta (key, value) VALUES (?, 'x')`, key); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("insert %s: %w", key, err)
+		if count := countRows(t, database, "read"); count != 0 {
+			t.Fatalf("rows = %d, want 0", count)
+		}
+	})
+
+	t.Run("does not wait for an open write transaction and does not see it", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+		held, release := make(chan struct{}), make(chan struct{})
+
+		holdWrite := func(ctx context.Context, tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO app_meta (key, value) VALUES ('open', 'x')`); err != nil {
+				return err
+			}
+
+			close(held)
+			<-release
+
+			return nil
 		}
 
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit %s: %w", key, err)
-		}
-	}
+		var wg sync.WaitGroup
 
-	return nil
+		var writeErr error
+		wg.Go(func() { writeErr = database.Write(t.Context(), holdWrite) })
+
+		<-held
+
+		started := time.Now()
+		count := countRows(t, database, "open")
+		elapsed := time.Since(started)
+
+		close(release)
+		wg.Wait()
+
+		if writeErr != nil {
+			t.Fatalf("write: %v", writeErr)
+		}
+
+		if count != 0 || elapsed > time.Second {
+			t.Fatalf("read saw %d uncommitted rows after %v, want 0 rows at once", count, elapsed)
+		}
+
+		if count := countRows(t, database, "open"); count != 1 {
+			t.Fatalf("rows after the commit = %d, want 1", count)
+		}
+	})
 }

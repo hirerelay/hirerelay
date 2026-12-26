@@ -32,7 +32,7 @@ func addBoard(t *testing.T, path, slug, company string) domain.Board {
 
 	board := domain.Board{Source: "greenhouse", Slug: slug, Company: company}
 
-	added, err := repositories.NewBoardRepository(database.Pool()).Add(t.Context(), board)
+	added, err := repositories.NewBoardRepository(database).Add(t.Context(), board)
 	if err != nil {
 		t.Fatalf("add board: %v", err)
 	}

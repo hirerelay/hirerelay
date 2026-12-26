@@ -35,10 +35,10 @@ type searchFixture struct {
 func newSearchFixture(t *testing.T) searchFixture {
 	t.Helper()
 
-	pool := openPool(t)
+	database := openDatabase(t)
 	source := newFakeSource()
-	boardRepository := repositories.NewBoardRepository(pool)
-	jobRepository := repositories.NewJobRepository(pool)
+	boardRepository := repositories.NewBoardRepository(database)
+	jobRepository := repositories.NewJobRepository(database)
 
 	return searchFixture{
 		searchService: services.NewSearchService(

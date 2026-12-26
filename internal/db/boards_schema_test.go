@@ -5,17 +5,20 @@ package db_test
 import (
 	"database/sql"
 	"testing"
+
+	"github.com/hirerelay/hirerelay/internal/db"
 )
 
 func TestBoardsSchema(t *testing.T) {
 	t.Parallel()
 
-	insertBoard := func(t *testing.T, pool *sql.DB, slug string) (int64, error) {
+	insertBoard := func(t *testing.T, database *db.Database, slug string) (int64, error) {
 		t.Helper()
 
+		const query = `INSERT INTO boards (source, slug, company) VALUES ('greenhouse', ?, 'Acme') RETURNING id`
+
 		var id int64
-		err := pool.QueryRowContext(t.Context(),
-			`INSERT INTO boards (source, slug, company) VALUES ('greenhouse', ?, 'Acme') RETURNING id`, slug).Scan(&id)
+		err := scanRow(t, database.Write, []any{&id}, query, slug)
 
 		return id, err
 	}
@@ -23,12 +26,12 @@ func TestBoardsSchema(t *testing.T) {
 	t.Run("a board is unique within its source", func(t *testing.T) {
 		t.Parallel()
 
-		pool := open(t, dbPath(t)).Pool()
-		if _, err := insertBoard(t, pool, "acme"); err != nil {
+		database := open(t, dbPath(t))
+		if _, err := insertBoard(t, database, "acme"); err != nil {
 			t.Fatalf("first insert: %v", err)
 		}
 
-		if _, err := insertBoard(t, pool, "acme"); err == nil {
+		if _, err := insertBoard(t, database, "acme"); err == nil {
 			t.Fatal("the same board was stored twice")
 		}
 	})
@@ -37,26 +40,25 @@ func TestBoardsSchema(t *testing.T) {
 		t.Parallel()
 
 		database := open(t, dbPath(t))
-		pool := database.Pool()
 
-		boardID, err := insertBoard(t, pool, "acme")
+		boardID, err := insertBoard(t, database, "acme")
 		if err != nil {
 			t.Fatalf("insert board: %v", err)
 		}
 
 		jobID := insertJob(t, database, "1", "Go developer", "")
-		_, err = pool.ExecContext(t.Context(), `UPDATE jobs SET board_id = ? WHERE id = ?`, boardID, jobID)
-		if err != nil {
+		if err := exec(t, database.Write, `UPDATE jobs SET board_id = ? WHERE id = ?`, boardID, jobID); err != nil {
 			t.Fatalf("link job: %v", err)
 		}
 
-		if _, err := pool.ExecContext(t.Context(), `DELETE FROM boards WHERE id = ?`, boardID); err != nil {
+		if err := exec(t, database.Write, `DELETE FROM boards WHERE id = ?`, boardID); err != nil {
 			t.Fatalf("delete board: %v", err)
 		}
 
+		const query = `SELECT board_id FROM jobs WHERE id = ?`
+
 		var linked sql.NullInt64
-		row := pool.QueryRowContext(t.Context(), `SELECT board_id FROM jobs WHERE id = ?`, jobID)
-		if err := row.Scan(&linked); err != nil {
+		if err := scanRow(t, database.Read, []any{&linked}, query, jobID); err != nil {
 			t.Fatalf("job after the board was removed: %v", err)
 		}
 

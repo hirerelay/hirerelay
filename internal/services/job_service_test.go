@@ -3,7 +3,6 @@
 package services_test
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,12 +18,12 @@ import (
 func newService(t *testing.T) (*services.JobService, *repositories.JobRepository) {
 	t.Helper()
 
-	repository := repositories.NewJobRepository(openPool(t))
+	repository := repositories.NewJobRepository(openDatabase(t))
 
 	return services.NewJobService(repository), repository
 }
 
-func openPool(t *testing.T) *sql.DB {
+func openDatabase(t *testing.T) *db.Database {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "hirerelay.db")
@@ -40,7 +39,7 @@ func openPool(t *testing.T) *sql.DB {
 		}
 	})
 
-	return database.Pool()
+	return database
 }
 
 func addJobs(t *testing.T, repository *repositories.JobRepository, count int) []int64 {

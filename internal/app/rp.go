@@ -103,7 +103,7 @@ func (rp *ResourceProvider) GreenhouseSource() *greenhouse.Source {
 
 func (rp *ResourceProvider) BoardRepository() *repositories.BoardRepository {
 	if rp.boardRepository == nil {
-		rp.boardRepository = repositories.NewBoardRepository(rp.database.Pool())
+		rp.boardRepository = repositories.NewBoardRepository(rp.database)
 	}
 
 	return rp.boardRepository
@@ -128,7 +128,7 @@ func (rp *ResourceProvider) SearchService() *services.SearchService {
 
 func (rp *ResourceProvider) JobRepository() *repositories.JobRepository {
 	if rp.jobRepository == nil {
-		rp.jobRepository = repositories.NewJobRepository(rp.database.Pool())
+		rp.jobRepository = repositories.NewJobRepository(rp.database)
 	}
 
 	return rp.jobRepository

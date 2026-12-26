@@ -3,11 +3,11 @@
 package repositories_test
 
 import (
-	"database/sql"
 	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,10 +21,10 @@ var postedAt = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 func newRepository(t *testing.T) *repositories.JobRepository {
 	t.Helper()
 
-	return repositories.NewJobRepository(openPool(t))
+	return repositories.NewJobRepository(openDatabase(t))
 }
 
-func openPool(t *testing.T) *sql.DB {
+func openDatabase(t *testing.T) *db.Database {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "hirerelay.db")
@@ -40,7 +40,7 @@ func openPool(t *testing.T) *sql.DB {
 		}
 	})
 
-	return database.Pool()
+	return database
 }
 
 func posting(externalID, title string) domain.Job {
@@ -431,9 +431,9 @@ func TestJobRepository_SyncBoard(t *testing.T) {
 	newRepositories := func(t *testing.T) (*repositories.JobRepository, *repositories.BoardRepository) {
 		t.Helper()
 
-		pool := openPool(t)
+		database := openDatabase(t)
 
-		return repositories.NewJobRepository(pool), repositories.NewBoardRepository(pool)
+		return repositories.NewJobRepository(database), repositories.NewBoardRepository(database)
 	}
 
 	t.Run("the first fetch saves every job as new", func(t *testing.T) {
@@ -449,6 +449,38 @@ func TestJobRepository_SyncBoard(t *testing.T) {
 
 		if job := byID(t, jobs, idOf(t, jobs, "1")); job.Title != "Go developer" || job.Closed() {
 			t.Fatalf("job = %+v", job)
+		}
+	})
+
+	t.Run("a job that the fetch has twice is new once", func(t *testing.T) {
+		t.Parallel()
+
+		jobs, boards := newRepositories(t)
+		board := addBoard(t, boards, "acme", "Acme")
+
+		got := syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Go developer"), posting("1", "Go developer")))
+		if want := (domain.BoardSync{Found: 2, New: 1}); got != want {
+			t.Fatalf("sync = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("a job that the database refuses is named in the error and the fetch saves nothing", func(t *testing.T) {
+		t.Parallel()
+
+		jobs, boards := newRepositories(t)
+		board := addBoard(t, boards, "acme", "Acme")
+
+		refused := posting("2", "Designer")
+		refused.Workplace = "elsewhere"
+
+		_, err := jobs.SyncBoard(t.Context(), board.ID, fetchedJobs(posting("1", "Go developer"), refused))
+		if err == nil || !strings.Contains(err.Error(), "greenhouse/2") {
+			t.Fatalf("err = %v, want an error that names greenhouse/2", err)
+		}
+
+		got := syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Go developer")))
+		if want := (domain.BoardSync{Found: 1, New: 1}); got != want {
+			t.Fatalf("sync after the failed fetch = %+v, want %+v", got, want)
 		}
 	})
 

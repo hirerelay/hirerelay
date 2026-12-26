@@ -18,7 +18,7 @@ func newWatchlistService(t *testing.T) (*services.WatchlistService, *fakeSource)
 	source := newFakeSource()
 	source.addBoard("acme", "Acme")
 
-	return services.NewWatchlistService(repositories.NewBoardRepository(openPool(t)), source), source
+	return services.NewWatchlistService(repositories.NewBoardRepository(openDatabase(t)), source), source
 }
 
 func TestWatchlistService_Add(t *testing.T) {
