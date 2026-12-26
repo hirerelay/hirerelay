@@ -4,6 +4,7 @@ package domain_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
@@ -72,5 +73,37 @@ func TestParseWorkplace(t *testing.T) {
 
 	if _, err := domain.ParseWorkplace("office"); !errors.Is(err, domain.ErrUnknownWorkplace) {
 		t.Errorf("ParseWorkplace(\"office\") err = %v, want ErrUnknownWorkplace", err)
+	}
+}
+
+func TestActiveJobStatuses(t *testing.T) {
+	t.Parallel()
+
+	got := domain.ActiveJobStatuses()
+	want := slices.DeleteFunc(domain.JobStatuses(), func(status domain.JobStatus) bool {
+		return status == domain.StatusDismissed
+	})
+
+	if !slices.Equal(got, want) || slices.Contains(got, domain.StatusDismissed) {
+		t.Fatalf("ActiveJobStatuses() = %v, want all statuses in pipeline order without dismissed", got)
+	}
+}
+
+func TestJobUpdate_IsEmpty(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		update domain.JobUpdate
+		want   bool
+	}{
+		{domain.JobUpdate{}, true},
+		{domain.JobUpdate{Status: domain.StatusApplied}, false},
+		{domain.JobUpdate{Note: "Sent CV"}, false},
+	}
+
+	for _, tt := range tests {
+		if got := tt.update.IsEmpty(); got != tt.want {
+			t.Errorf("%+v.IsEmpty() = %t, want %t", tt.update, got, tt.want)
+		}
 	}
 }

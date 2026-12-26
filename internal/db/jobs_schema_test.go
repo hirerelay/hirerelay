@@ -3,6 +3,8 @@
 package db_test
 
 import (
+	"context"
+	"database/sql"
 	"slices"
 	"testing"
 
@@ -15,12 +17,12 @@ func insertJob(t *testing.T, database *db.Database, externalID, title, descripti
 
 	var id int64
 
-	err := database.Pool().QueryRowContext(t.Context(), `
+	const query = `
 		INSERT INTO jobs (source, external_id, url, title, company, description)
 		VALUES ('test', ?, 'https://example.com/job', ?, 'Acme', ?)
-		RETURNING id`,
-		externalID, title, description).Scan(&id)
-	if err != nil {
+		RETURNING id`
+
+	if err := scanRow(t, database.Write, []any{&id}, query, externalID, title, description); err != nil {
 		t.Fatalf("insert job %s: %v", externalID, err)
 	}
 
@@ -30,30 +32,29 @@ func insertJob(t *testing.T, database *db.Database, externalID, title, descripti
 func searchJobs(t *testing.T, database *db.Database, query string) []int64 {
 	t.Helper()
 
-	rows, err := database.Pool().QueryContext(t.Context(),
-		`SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ? ORDER BY rank`, query)
-	if err != nil {
-		t.Fatalf("search %q: %v", query, err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			t.Errorf("close rows: %v", err)
-		}
-	}()
-
 	var ids []int64
 
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			t.Fatalf("scan: %v", err)
+	search := func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ? ORDER BY rank`, query)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+
+			ids = append(ids, id)
 		}
 
-		ids = append(ids, id)
+		return rows.Err()
 	}
 
-	if err := rows.Err(); err != nil {
-		t.Fatalf("rows: %v", err)
+	if err := database.Read(t.Context(), search); err != nil {
+		t.Fatalf("search %q: %v", query, err)
 	}
 
 	return ids
@@ -82,8 +83,7 @@ func TestJobsSchema(t *testing.T) {
 		database := open(t, dbPath(t))
 		id := insertJob(t, database, "1", "Golang developer", "")
 
-		_, err := database.Pool().ExecContext(t.Context(), `UPDATE jobs SET title = 'Rust developer' WHERE id = ?`, id)
-		if err != nil {
+		if err := exec(t, database.Write, `UPDATE jobs SET title = 'Rust developer' WHERE id = ?`, id); err != nil {
 			t.Fatalf("update: %v", err)
 		}
 
@@ -95,7 +95,7 @@ func TestJobsSchema(t *testing.T) {
 			t.Errorf("search rust after the update = %v, want [%d]", got, id)
 		}
 
-		if _, err := database.Pool().ExecContext(t.Context(), `DELETE FROM jobs WHERE id = ?`, id); err != nil {
+		if err := exec(t, database.Write, `DELETE FROM jobs WHERE id = ?`, id); err != nil {
 			t.Fatalf("delete: %v", err)
 		}
 
@@ -110,7 +110,7 @@ func TestJobsSchema(t *testing.T) {
 		database := open(t, dbPath(t))
 		insertJob(t, database, "42", "First", "")
 
-		_, err := database.Pool().ExecContext(t.Context(), `
+		err := exec(t, database.Write, `
 			INSERT INTO jobs (source, external_id, url, title, company)
 			VALUES ('test', '42', 'https://example.com/job', 'Again', 'Acme')`)
 		if err == nil {
@@ -124,8 +124,7 @@ func TestJobsSchema(t *testing.T) {
 		database := open(t, dbPath(t))
 		id := insertJob(t, database, "1", "Engineer", "")
 
-		_, err := database.Pool().ExecContext(t.Context(), `UPDATE jobs SET status = 'closed' WHERE id = ?`, id)
-		if err == nil {
+		if err := exec(t, database.Write, `UPDATE jobs SET status = 'closed' WHERE id = ?`, id); err == nil {
 			t.Fatal("status closed was stored")
 		}
 	})
@@ -137,16 +136,13 @@ func TestJobsSchema(t *testing.T) {
 		id := insertJob(t, database, "1", "Engineer", "")
 
 		for _, status := range domain.JobStatuses() {
-			_, err := database.Pool().ExecContext(t.Context(), `UPDATE jobs SET status = ? WHERE id = ?`, status, id)
-			if err != nil {
+			if err := exec(t, database.Write, `UPDATE jobs SET status = ? WHERE id = ?`, status, id); err != nil {
 				t.Errorf("status %s: %v", status, err)
 			}
 		}
 
 		for _, workplace := range domain.Workplaces() {
-			_, err := database.Pool().ExecContext(t.Context(),
-				`UPDATE jobs SET workplace = ? WHERE id = ?`, workplace, id)
-			if err != nil {
+			if err := exec(t, database.Write, `UPDATE jobs SET workplace = ? WHERE id = ?`, workplace, id); err != nil {
 				t.Errorf("workplace %s: %v", workplace, err)
 			}
 		}
@@ -158,7 +154,7 @@ func TestJobsSchema(t *testing.T) {
 		database := open(t, dbPath(t))
 		id := insertJob(t, database, "1", "Engineer", "")
 
-		_, err := database.Pool().ExecContext(t.Context(), `
+		err := exec(t, database.Write, `
 			INSERT INTO job_notes (job_id, body) VALUES (?, 'call on Monday');
 			INSERT INTO job_status_changes (job_id, from_status, to_status) VALUES (?, 'new', 'shortlisted');
 			DELETE FROM jobs WHERE id = ?;`,
@@ -168,9 +164,9 @@ func TestJobsSchema(t *testing.T) {
 		}
 
 		var left int
-		row := database.Pool().QueryRowContext(t.Context(),
-			`SELECT (SELECT count(*) FROM job_notes) + (SELECT count(*) FROM job_status_changes)`)
-		if err := row.Scan(&left); err != nil {
+
+		const query = `SELECT (SELECT count(*) FROM job_notes) + (SELECT count(*) FROM job_status_changes)`
+		if err := scanRow(t, database.Read, []any{&left}, query); err != nil {
 			t.Fatalf("count: %v", err)
 		}
 

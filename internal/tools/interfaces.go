@@ -14,3 +14,13 @@ type JobService interface {
 	ByID(ctx context.Context, id int64) (services.JobDetails, error)
 	Update(ctx context.Context, id int64, update domain.JobUpdate) (services.JobDetails, error)
 }
+
+type WatchlistService interface {
+	Add(ctx context.Context, address string) (domain.Board, error)
+	Remove(ctx context.Context, id int64) error
+	Boards(ctx context.Context) ([]domain.Board, error)
+}
+
+type SearchService interface {
+	Run(ctx context.Context) (services.SearchReport, error)
+}

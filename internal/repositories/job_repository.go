@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hirerelay/hirerelay/internal/db"
 	"github.com/hirerelay/hirerelay/internal/domain"
 )
 
@@ -23,45 +24,145 @@ const jobColumns = `
 	jobs.closed_at, jobs.status, jobs.status_changed_at`
 
 type JobRepository struct {
-	db *sql.DB
+	database *db.Database
 }
 
-func NewJobRepository(db *sql.DB) *JobRepository {
-	return &JobRepository{db: db}
+func NewJobRepository(database *db.Database) *JobRepository {
+	return &JobRepository{database: database}
 }
 
 // Upsert saves a job from a source. If the source gave a job with the same external ID before, Upsert updates the
 // posting and keeps the status and the notes. A closed job becomes open again.
-func (r *JobRepository) Upsert(ctx context.Context, job domain.Job, rawPayload string) (int64, error) {
-	const query = `
-		INSERT INTO jobs (source, external_id, url, title, company, location, workplace,
-		                  description, posted_at, raw_payload)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (source, external_id) DO UPDATE SET
-			url          = excluded.url,
-			title        = excluded.title,
-			company      = excluded.company,
-			location     = excluded.location,
-			workplace    = excluded.workplace,
-			description  = excluded.description,
-			posted_at    = excluded.posted_at,
-			last_seen_at = excluded.last_seen_at,
-			closed_at    = NULL,
-			raw_payload  = excluded.raw_payload
-		RETURNING id
-	`
+func (r *JobRepository) Upsert(ctx context.Context, job domain.Job, payload string) (int64, error) {
+	var ids []int64
 
-	var id int64
+	save := func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		ids, _, err = upsertJobs(ctx, tx, sql.NullInt64{}, []domain.FetchedJob{{Job: job, Payload: payload}})
 
-	err := r.db.QueryRowContext(ctx, query,
-		job.Source, job.ExternalID, job.URL, job.Title, job.Company, job.Location,
-		string(job.Workplace), job.Description, formatOptionalTime(job.PostedAt), rawPayload,
-	).Scan(&id)
-	if err != nil {
-		return 0, fmt.Errorf("save job %s/%s: %w", job.Source, job.ExternalID, err)
+		return err
 	}
 
-	return id, nil
+	if err := r.database.Write(ctx, save); err != nil {
+		return 0, err
+	}
+
+	return ids[0], nil
+}
+
+// SyncBoard saves the jobs of one complete fetch of a board in one transaction, as Upsert does. Then it closes the
+// open jobs of the board that the fetch did not have.
+func (r *JobRepository) SyncBoard(
+	ctx context.Context, boardID int64, fetched []domain.FetchedJob,
+) (domain.BoardSync, error) {
+	const closeMissingQuery = `
+		UPDATE jobs SET closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+		WHERE board_id = ? AND closed_at IS NULL
+		  AND external_id NOT IN (SELECT value FROM json_each(?))
+	`
+
+	externalIDs := make([]string, len(fetched))
+	for i, job := range fetched {
+		externalIDs[i] = job.Job.ExternalID
+	}
+
+	seen, err := json.Marshal(externalIDs)
+	if err != nil {
+		return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+	}
+
+	sync := domain.BoardSync{Found: len(fetched)}
+	board := sql.NullInt64{Int64: boardID, Valid: true}
+
+	saveJobs := func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		if _, sync.New, err = upsertJobs(ctx, tx, board, fetched); err != nil {
+			return err
+		}
+
+		result, err := tx.ExecContext(ctx, closeMissingQuery, boardID, string(seen))
+		if err != nil {
+			return fmt.Errorf("close the missing jobs: %w", err)
+		}
+
+		closed, err := result.RowsAffected()
+		sync.Closed = int(closed)
+
+		return err
+	}
+
+	if err := r.database.Write(ctx, saveJobs); err != nil {
+		return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+	}
+
+	return sync, nil
+}
+
+// upsertJobs saves the jobs as Upsert does and returns their IDs and the number of new jobs. If board is not valid, a
+// job keeps the board that it has already. upsertJobs prepares its statements once, because SQLite parses the text of
+// a statement again on each call, and this parsing took more time than the writes for a board of small jobs.
+func upsertJobs(
+	ctx context.Context, tx *sql.Tx, board sql.NullInt64, fetched []domain.FetchedJob,
+) (ids []int64, newJobs int, err error) {
+	const (
+		isKnownQuery = `SELECT EXISTS (SELECT 1 FROM jobs WHERE source = ? AND external_id = ?)`
+		upsertQuery  = `
+			INSERT INTO jobs (source, external_id, url, title, company, location, workplace,
+			                  description, posted_at, raw_payload, board_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (source, external_id) DO UPDATE SET
+				url          = excluded.url,
+				title        = excluded.title,
+				company      = excluded.company,
+				location     = excluded.location,
+				workplace    = excluded.workplace,
+				description  = excluded.description,
+				posted_at    = excluded.posted_at,
+				last_seen_at = excluded.last_seen_at,
+				closed_at    = NULL,
+				raw_payload  = excluded.raw_payload,
+				board_id     = coalesce(excluded.board_id, jobs.board_id)
+			RETURNING id
+		`
+	)
+
+	isKnown, err := tx.PrepareContext(ctx, isKnownQuery)
+	if err != nil {
+		return nil, 0, fmt.Errorf("prepare the job check: %w", err)
+	}
+	defer func() { _ = isKnown.Close() }()
+
+	upsert, err := tx.PrepareContext(ctx, upsertQuery)
+	if err != nil {
+		return nil, 0, fmt.Errorf("prepare the job upsert: %w", err)
+	}
+	defer func() { _ = upsert.Close() }()
+
+	ids = make([]int64, len(fetched))
+
+	for i, fetchedJob := range fetched {
+		job := fetchedJob.Job
+
+		var known bool
+		if err := isKnown.QueryRowContext(ctx, job.Source, job.ExternalID).Scan(&known); err != nil {
+			return nil, 0, fmt.Errorf("save job %s/%s: %w", job.Source, job.ExternalID, err)
+		}
+
+		if !known {
+			newJobs++
+		}
+
+		arguments := []any{
+			job.Source, job.ExternalID, job.URL, job.Title, job.Company, job.Location, string(job.Workplace),
+			job.Description, formatOptionalTime(job.PostedAt), fetchedJob.Payload, board,
+		}
+
+		if err := upsert.QueryRowContext(ctx, arguments...).Scan(&ids[i]); err != nil {
+			return nil, 0, fmt.Errorf("save job %s/%s: %w", job.Source, job.ExternalID, err)
+		}
+	}
+
+	return ids, newJobs, nil
 }
 
 // Matching returns the jobs with one of filter.Statuses. If filter.Query is not empty, Matching returns only the jobs
@@ -89,31 +190,34 @@ func (r *JobRepository) Matching(ctx context.Context, filter domain.JobFilter) (
 		return nil, fmt.Errorf("find jobs: %w", err)
 	}
 
-	var rows *sql.Rows
-
-	if match := matchExpression(filter.Query); match == "" {
-		rows, err = r.db.QueryContext(ctx, listQuery, string(statuses), filter.Limit, filter.Offset)
-	} else {
-		rows, err = r.db.QueryContext(ctx, searchQuery, match, string(statuses), filter.Limit, filter.Offset)
+	query, arguments := listQuery, []any{string(statuses), filter.Limit, filter.Offset}
+	if match := matchExpression(filter.Query); match != "" {
+		query, arguments = searchQuery, append([]any{match}, arguments...)
 	}
-
-	if err != nil {
-		return nil, fmt.Errorf("find jobs: %w", err)
-	}
-
-	defer func() { _ = rows.Close() }()
 
 	jobs := make([]domain.Job, 0)
-	for rows.Next() {
-		job, err := scanJob(rows)
+
+	find := func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query, arguments...)
 		if err != nil {
-			return nil, fmt.Errorf("find jobs: %w", err)
+			return err
 		}
 
-		jobs = append(jobs, job)
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			job, err := scanJob(rows)
+			if err != nil {
+				return err
+			}
+
+			jobs = append(jobs, job)
+		}
+
+		return rows.Err()
 	}
 
-	if err := rows.Err(); err != nil {
+	if err := r.database.Read(ctx, find); err != nil {
 		return nil, fmt.Errorf("find jobs: %w", err)
 	}
 
@@ -124,7 +228,16 @@ func (r *JobRepository) Matching(ctx context.Context, filter domain.JobFilter) (
 func (r *JobRepository) ByID(ctx context.Context, id int64) (domain.Job, error) {
 	const query = `SELECT ` + jobColumns + ` FROM jobs WHERE jobs.id = ?`
 
-	job, err := scanJob(r.db.QueryRowContext(ctx, query, id))
+	var job domain.Job
+
+	read := func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		job, err = scanJob(tx.QueryRowContext(ctx, query, id))
+
+		return err
+	}
+
+	err := r.database.Read(ctx, read)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Job{}, jobNotFoundError(id)
 	}
@@ -145,24 +258,29 @@ func (r *JobRepository) Notes(ctx context.Context, jobID int64) ([]domain.Note, 
 		ORDER BY created_at, id
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, jobID)
-	if err != nil {
-		return nil, fmt.Errorf("notes of job %d: %w", jobID, err)
-	}
-
-	defer func() { _ = rows.Close() }()
-
 	notes := make([]domain.Note, 0)
-	for rows.Next() {
-		var note domain.Note
-		if err := rows.Scan(&note.ID, &note.Body, timeColumn{&note.CreatedAt}); err != nil {
-			return nil, fmt.Errorf("notes of job %d: %w", jobID, err)
+
+	readNotes := func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query, jobID)
+		if err != nil {
+			return err
 		}
 
-		notes = append(notes, note)
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			var note domain.Note
+			if err := rows.Scan(&note.ID, &note.Body, timeColumn{&note.CreatedAt}); err != nil {
+				return err
+			}
+
+			notes = append(notes, note)
+		}
+
+		return rows.Err()
 	}
 
-	if err := rows.Err(); err != nil {
+	if err := r.database.Read(ctx, readNotes); err != nil {
 		return nil, fmt.Errorf("notes of job %d: %w", jobID, err)
 	}
 
@@ -178,24 +296,29 @@ func (r *JobRepository) StatusChanges(ctx context.Context, jobID int64) ([]domai
 		ORDER BY changed_at, id
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, jobID)
-	if err != nil {
-		return nil, fmt.Errorf("status history of job %d: %w", jobID, err)
-	}
-
-	defer func() { _ = rows.Close() }()
-
 	changes := make([]domain.StatusChange, 0)
-	for rows.Next() {
-		var change domain.StatusChange
-		if err := rows.Scan(&change.From, &change.To, timeColumn{&change.ChangedAt}); err != nil {
-			return nil, fmt.Errorf("status history of job %d: %w", jobID, err)
+
+	readChanges := func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query, jobID)
+		if err != nil {
+			return err
 		}
 
-		changes = append(changes, change)
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			var change domain.StatusChange
+			if err := rows.Scan(&change.From, &change.To, timeColumn{&change.ChangedAt}); err != nil {
+				return err
+			}
+
+			changes = append(changes, change)
+		}
+
+		return rows.Err()
 	}
 
-	if err := rows.Err(); err != nil {
+	if err := r.database.Read(ctx, readChanges); err != nil {
 		return nil, fmt.Errorf("status history of job %d: %w", jobID, err)
 	}
 
@@ -205,22 +328,11 @@ func (r *JobRepository) StatusChanges(ctx context.Context, jobID int64) ([]domai
 // Update changes the status, adds the note, or does both in one transaction. A new status goes into the status history.
 // If the job has the status already, the status does not change. Update returns ErrNotFound if no job has the ID.
 func (r *JobRepository) Update(ctx context.Context, id int64, update domain.JobUpdate) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("update job %d: %w", id, err)
+	apply := func(ctx context.Context, tx *sql.Tx) error {
+		return applyUpdate(ctx, tx, id, update)
 	}
 
-	defer func() { _ = tx.Rollback() }()
-
-	if err := applyUpdate(ctx, tx, id, update); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("update job %d: %w", id, err)
-	}
-
-	return nil
+	return r.database.Write(ctx, apply)
 }
 
 func applyUpdate(ctx context.Context, tx *sql.Tx, id int64, update domain.JobUpdate) error {
@@ -267,6 +379,14 @@ func applyUpdate(ctx context.Context, tx *sql.Tx, id int64, update domain.JobUpd
 	}
 
 	return nil
+}
+
+// execStatement gives the work of a transaction that runs one statement.
+func execStatement(query string, arguments ...any) db.TxFunc {
+	return func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, arguments...)
+		return err
+	}
 }
 
 func jobNotFoundError(id int64) error {

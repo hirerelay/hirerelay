@@ -40,6 +40,14 @@ func JobStatuses() []JobStatus {
 	return slices.Clone(jobStatuses)
 }
 
+// ActiveJobStatuses returns the statuses in pipeline order without StatusDismissed: a dismissed job is out of the
+// pipeline.
+func ActiveJobStatuses() []JobStatus {
+	isDismissed := func(status JobStatus) bool { return status == StatusDismissed }
+
+	return slices.DeleteFunc(JobStatuses(), isDismissed)
+}
+
 func ParseJobStatus(s string) (JobStatus, error) {
 	status := JobStatus(strings.ToLower(strings.TrimSpace(s)))
 	if !slices.Contains(jobStatuses, status) {
@@ -111,6 +119,10 @@ type JobFilter struct {
 type JobUpdate struct {
 	Status JobStatus
 	Note   string
+}
+
+func (u JobUpdate) IsEmpty() bool {
+	return u.Status == "" && u.Note == ""
 }
 
 type StatusChange struct {

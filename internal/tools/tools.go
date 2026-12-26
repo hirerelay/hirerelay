@@ -25,14 +25,28 @@ const (
 
 var ErrInvalidArguments = errors.New("invalid arguments")
 
+// Tool is one action that an agent can call. OpenWorld tells that the tool reads from sites outside this computer.
 type Tool struct {
 	Name         string
 	Title        string
 	Description  string
 	SideEffect   SideEffect
+	OpenWorld    bool
 	InputSchema  *jsonschema.Schema
 	OutputSchema *jsonschema.Schema
 	Call         CallFunc
+}
+
+func New(jobService JobService, watchlistService WatchlistService, searchService SearchService) []Tool {
+	return []Tool{
+		listJobsTool(jobService),
+		getJobTool(jobService),
+		updateJobTool(jobService),
+		searchJobsTool(searchService),
+		listWatchlistTool(watchlistService),
+		watchCompanyTool(watchlistService),
+		unwatchCompanyTool(watchlistService),
+	}
 }
 
 // CallFunc runs a tool with the JSON arguments from the agent. If the arguments do not match the input type, the error

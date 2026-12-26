@@ -126,6 +126,40 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				},
 			},
 			{
+				Name:   "search",
+				Usage:  "read the job board of every company on the watchlist and save the new jobs",
+				Before: openDatabase,
+				Action: func(ctx context.Context, _ *cli.Command) error {
+					return rp.SearchCommand().Run(ctx)
+				},
+			},
+			{
+				Name:   "watch",
+				Usage:  "show the watchlist: the companies whose job boards the search reads",
+				Before: openDatabase,
+				Action: func(ctx context.Context, _ *cli.Command) error {
+					return rp.WatchlistCommand().Run(ctx)
+				},
+				Commands: []*cli.Command{
+					{
+						Name:      "add",
+						Usage:     "add job boards by URL or as source:slug, such as greenhouse:acme",
+						Arguments: []cli.Argument{&cli.StringArgs{Name: "address", UsageText: "<address>...", Max: -1}},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							return rp.WatchCommand().Run(ctx, cmd.StringArgs("address"))
+						},
+					},
+					{
+						Name:      "remove",
+						Usage:     "remove a board from the watchlist; its saved jobs stay",
+						Arguments: []cli.Argument{&cli.IntArg{Name: "id", UsageText: "<id>"}},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							return rp.UnwatchCommand().Run(ctx, int64(cmd.IntArg("id")))
+						},
+					},
+				},
+			},
+			{
 				Name:   "mcp",
 				Usage:  "serve the tools to an AI harness over stdin and stdout; the harness starts this command",
 				Before: openDatabase,

@@ -1,22 +1,22 @@
 GO            ?= go
 GOLANGCI_LINT ?= golangci-lint
-PKGS          := ./...
+MODULES       := . sources
 
 .PHONY: fmt lint vet build test check
 
 fmt:
-	$(GOLANGCI_LINT) fmt
+	for module in $(MODULES); do (cd $$module && $(GOLANGCI_LINT) fmt) || exit 1; done
 
 lint:
-	$(GOLANGCI_LINT) run
+	for module in $(MODULES); do (cd $$module && $(GOLANGCI_LINT) run) || exit 1; done
 
 vet:
-	$(GO) vet $(PKGS)
+	for module in $(MODULES); do (cd $$module && $(GO) vet ./...) || exit 1; done
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -o hirerelay ./cmd/hirerelay
 
 test:
-	$(GO) test -race $(PKGS)
+	for module in $(MODULES); do (cd $$module && $(GO) test -race ./...) || exit 1; done
 
 check: lint vet build test

@@ -28,7 +28,7 @@ func addJob(t *testing.T, path, title string) int64 {
 		}
 	}()
 
-	id, err := repositories.NewJobRepository(database.Pool()).Upsert(t.Context(), domain.Job{
+	id, err := repositories.NewJobRepository(database).Upsert(t.Context(), domain.Job{
 		Source:      "greenhouse",
 		ExternalID:  title,
 		URL:         "https://boards.example.com/acme/jobs/1",

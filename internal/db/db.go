@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package db opens the SQLite database of hirerelay and keeps its schema current. Only this package configures the
-// SQLite driver.
+// SQLite driver and opens transactions: every read goes through Read and every write through Write.
 package db
 
 import (
@@ -23,15 +23,36 @@ import (
 // ErrSchemaTooNew tells that a newer hirerelay migrated the database.
 var ErrSchemaTooNew = errors.New("database schema is newer than this hirerelay")
 
-const connectionOptions = "?_pragma=busy_timeout(5000)&_pragma=journal_mode(wal)&_pragma=foreign_keys(1)" +
-	"&_txlock=immediate"
+// ErrNestedTransaction tells that a Read or a Write started inside a different Read or Write. Use the tx of the open
+// transaction.
+var ErrNestedTransaction = errors.New("a transaction is already open in this call chain; use its tx")
 
-const openRetryTimeout = 10 * time.Second
+const (
+	writeOptions = "?_pragma=busy_timeout(30000)&_pragma=journal_mode(wal)&_pragma=synchronous(full)" +
+		"&_pragma=foreign_keys(1)&_txlock=immediate"
+	readOptions = "?_pragma=busy_timeout(30000)&_pragma=query_only(1)"
+)
 
-// Database is an open hirerelay database with the latest schema.
+const (
+	openRetryTimeout = 10 * time.Second
+	connectionWait   = 30 * time.Second
+	readConnections  = 4
+)
+
+// TxFunc does the work of one transaction through tx. If TxFunc returns an error or panics, the transaction rolls
+// back.
+type TxFunc func(ctx context.Context, tx *sql.Tx) error
+
+type transactionKey struct{}
+
+// Database is an open hirerelay database with the latest schema. It writes through one connection, so the writers of
+// one process wait in a queue and never get SQLITE_BUSY from each other. It reads through several connections that
+// cannot write. A writer of a different process waits for the write lock up to the SQLite busy timeout.
 type Database struct {
-	pool *sql.DB
-	path string
+	writePool      *sql.DB
+	readPool       *sql.DB
+	path           string
+	connectionWait time.Duration
 }
 
 // Open opens the database at path. If the file or its folder does not exist, Open creates it. Then Open migrates the
@@ -49,24 +70,79 @@ func Open(ctx context.Context, logger *slog.Logger, path string) (*Database, err
 		return nil, err
 	}
 
-	pool, err := sql.Open("sqlite", path+connectionOptions)
+	writePool, err := sql.Open("sqlite", path+writeOptions)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	database := &Database{pool: pool, path: path}
+	writePool.SetMaxOpenConns(1)
 
-	if err := pingWithRetry(ctx, logger, pool); err != nil {
-		_ = pool.Close()
+	if err := pingWithRetry(ctx, logger, writePool); err != nil {
+		_ = writePool.Close()
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
 
+	readPool, err := sql.Open("sqlite", path+readOptions)
+	if err != nil {
+		_ = writePool.Close()
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+
+	readPool.SetMaxOpenConns(readConnections)
+
+	database := &Database{writePool: writePool, readPool: readPool, path: path, connectionWait: connectionWait}
+
 	if err := database.migrate(ctx, logger); err != nil {
-		_ = pool.Close()
+		_ = database.Close()
 		return nil, err
 	}
 
 	return database, nil
+}
+
+// Read runs read in one transaction on a connection that cannot write. The transaction sees one snapshot of the
+// database and does not wait for writers.
+func (d *Database) Read(ctx context.Context, read TxFunc) error {
+	return d.runInTransaction(ctx, d.readPool, read)
+}
+
+// Write runs write in one BEGIN IMMEDIATE transaction on the write connection and commits it if write returns nil.
+func (d *Database) Write(ctx context.Context, write TxFunc) error {
+	return d.runInTransaction(ctx, d.writePool, write)
+}
+
+// runInTransaction waits for a connection no longer than connectionWait, so that a goroutine that waits for a
+// connection that it holds itself gets an error and does not hang. The rollback in defer also runs on a panic and does
+// nothing after a commit.
+func (d *Database) runInTransaction(ctx context.Context, pool *sql.DB, work TxFunc) error {
+	if ctx.Value(transactionKey{}) != nil {
+		return ErrNestedTransaction
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, d.connectionWait)
+	defer cancel()
+
+	conn, err := pool.Conn(waitCtx)
+	if err != nil {
+		return fmt.Errorf("wait for a database connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := work(context.WithValue(ctx, transactionKey{}, struct{}{}), tx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return nil
 }
 
 // createPrivateFile creates an empty database file with mode 0600. SQLite gives this mode to the -wal and -shm files.
@@ -126,7 +202,7 @@ func isBusy(err error) bool {
 	return primaryCode == sqlite3.SQLITE_BUSY
 }
 
-// migrate applies the missing migrations in one BEGIN IMMEDIATE transaction. It reads the version again under the lock,
+// migrate applies the missing migrations in one write transaction. It reads the version again under the write lock,
 // because a different process can migrate the database first.
 func (d *Database) migrate(ctx context.Context, logger *slog.Logger) error {
 	current, err := d.SchemaVersion(ctx)
@@ -143,34 +219,32 @@ func (d *Database) migrate(ctx context.Context, logger *slog.Logger) error {
 		return schemaTooNewError(current, latest)
 	}
 
-	tx, err := d.pool.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin migration: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
-		return fmt.Errorf("read schema version: %w", err)
-	}
-
-	if current > latest {
-		return schemaTooNewError(current, latest)
-	}
-
-	for _, m := range migrations[current:] {
-		if _, err := tx.ExecContext(ctx, m.script); err != nil {
-			return fmt.Errorf("apply migration %04d_%s: %w", m.version, m.name, err)
+	apply := func(ctx context.Context, tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+			return fmt.Errorf("read schema version: %w", err)
 		}
 
-		logger.DebugContext(ctx, "applied migration", "version", m.version, "name", m.name)
+		if current > latest {
+			return schemaTooNewError(current, latest)
+		}
+
+		for _, m := range migrations[current:] {
+			if _, err := tx.ExecContext(ctx, m.script); err != nil {
+				return fmt.Errorf("apply migration %04d_%s: %w", m.version, m.name, err)
+			}
+
+			logger.DebugContext(ctx, "applied migration", "version", m.version, "name", m.name)
+		}
+
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", latest)); err != nil {
+			return fmt.Errorf("record schema version: %w", err)
+		}
+
+		return nil
 	}
 
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", latest)); err != nil {
-		return fmt.Errorf("record schema version: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit migration: %w", err)
+	if err := d.Write(ctx, apply); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
 	}
 
 	return nil
@@ -185,14 +259,15 @@ func (d *Database) Path() string {
 	return d.path
 }
 
-func (d *Database) Pool() *sql.DB {
-	return d.pool
-}
-
 // SchemaVersion returns the number of migrations that the database has.
 func (d *Database) SchemaVersion(ctx context.Context) (int, error) {
 	var version int
-	if err := d.pool.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+
+	readVersion := func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+	}
+
+	if err := d.Read(ctx, readVersion); err != nil {
 		return 0, fmt.Errorf("read schema version: %w", err)
 	}
 
@@ -201,22 +276,26 @@ func (d *Database) SchemaVersion(ctx context.Context) (int, error) {
 
 func (d *Database) JournalMode(ctx context.Context) (string, error) {
 	var mode string
-	if err := d.pool.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+
+	readMode := func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode)
+	}
+
+	if err := d.Read(ctx, readMode); err != nil {
 		return "", fmt.Errorf("read journal mode: %w", err)
 	}
 
 	return mode, nil
 }
 
-// CheckWritable makes a test write and then cancels it.
+// CheckWritable makes a write that changes no data.
 func (d *Database) CheckWritable(ctx context.Context) error {
-	tx, err := d.pool.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin write: %w", err)
+	testWrite := func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE app_meta SET value = value WHERE key = 'created_at'`)
+		return err
 	}
-	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, `UPDATE app_meta SET value = value WHERE key = 'created_at'`); err != nil {
+	if err := d.Write(ctx, testWrite); err != nil {
 		return fmt.Errorf("test write: %w", err)
 	}
 
@@ -224,5 +303,5 @@ func (d *Database) CheckWritable(ctx context.Context) error {
 }
 
 func (d *Database) Close() error {
-	return d.pool.Close()
+	return errors.Join(d.readPool.Close(), d.writePool.Close())
 }

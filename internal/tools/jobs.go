@@ -11,10 +11,6 @@ import (
 	"github.com/hirerelay/hirerelay/internal/services"
 )
 
-func New(jobService JobService) []Tool {
-	return []Tool{listJobsTool(jobService), getJobTool(jobService), updateJobTool(jobService)}
-}
-
 type jobSummary struct {
 	ID          int64  `json:"id"`
 	Title       string `json:"title"`
