@@ -4,7 +4,6 @@ package app_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
 	"os"
@@ -20,7 +19,7 @@ func run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 
 	var out bytes.Buffer
-	err := app.Run(context.Background(), append([]string{"hirerelay"}, args...), &out, io.Discard)
+	err := app.Run(t.Context(), append([]string{"hirerelay"}, args...), strings.NewReader(""), &out, io.Discard)
 
 	return out.String(), err
 }

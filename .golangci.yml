@@ -7,7 +7,9 @@ linters:
   default: standard
   enable:
     - depguard
+    - exhaustive
     - goheader
+    - lll
     - misspell
     - sloglint
   settings:
@@ -25,6 +27,9 @@ linters:
               desc: write a small hand-written fake instead
     goheader:
       template: "SPDX-License-Identifier: AGPL-3.0-only"
+    lll:
+      line-length: 120
+      tab-width: 4
     sloglint:
       context: scope
 

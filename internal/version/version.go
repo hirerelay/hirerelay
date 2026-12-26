@@ -5,12 +5,13 @@ package version
 
 import "runtime/debug"
 
-// Version is "dev" or the release version. The release build sets it with
-// -ldflags "-X github.com/hirerelay/hirerelay/internal/version.Version=v1.2.3".
+// Version is "dev" or the release version. The release build sets it with this flag:
+//
+//	-ldflags "-X github.com/hirerelay/hirerelay/internal/version.Version=v1.2.3"
 var Version = "dev"
 
-// String returns the release version. For a `go install` build, it returns the
-// module version. For a local build, it returns "dev" and the commit.
+// String returns Version for a release build and the module version for a `go install` build. For a local build, it
+// returns "dev" and the commit.
 func String() string {
 	if Version != "dev" {
 		return Version

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package config gives the settings for one run. The settings come from the
-// global flags and from the HIRERELAY_* environment variables.
+// Package config gives the settings for one run. The settings come from the global flags and from the HIRERELAY_*
+// environment variables.
 package config
 
 import (
@@ -24,8 +24,7 @@ type Config struct {
 	LogLevel slog.Level
 }
 
-// Load makes the configuration from the global flag values. It adds the default
-// values and validates the result.
+// Load makes the configuration from the global flag values. It adds the default values and validates the result.
 func Load(dbPath string, verbose bool) (Config, error) {
 	cfg := Config{DBPath: dbPath, LogLevel: slog.LevelWarn}
 	if verbose {
@@ -33,7 +32,7 @@ func Load(dbPath string, verbose bool) (Config, error) {
 	}
 
 	if cfg.DBPath == "" {
-		dir, err := DefaultDataDir()
+		dir, err := defaultDataDir()
 		if err != nil {
 			return Config{}, err
 		}
@@ -67,8 +66,7 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// DefaultDataDir returns the data folder of the user.
-func DefaultDataDir() (string, error) {
+func defaultDataDir() (string, error) {
 	home, _ := os.UserHomeDir()
 
 	return dataDir(runtime.GOOS, os.Getenv, home)

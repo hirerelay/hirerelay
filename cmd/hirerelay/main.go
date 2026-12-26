@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Command hirerelay is a local-first job search agent. One binary contains an
-// MCP server for AI harnesses and a CLI.
+// Command hirerelay is a local-first job search agent. One binary contains an MCP server for AI harnesses and a CLI.
 package main
 
 import (
@@ -16,7 +15,7 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := app.Run(ctx, os.Args, os.Stdout, os.Stderr)
+	err := app.Run(ctx, os.Args, os.Stdin, os.Stdout, os.Stderr)
 
 	stop()
 
