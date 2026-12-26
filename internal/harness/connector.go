@@ -92,7 +92,13 @@ func (c *Connector) status(name Name, server Server) Status {
 		return status
 	}
 
-	if !c.isInstalled(name, path) {
+	installed, err := c.isInstalled(name, path)
+	if err != nil {
+		status.Err = err
+		return status
+	}
+
+	if !installed {
 		status.State = StateNotInstalled
 		return status
 	}
@@ -141,11 +147,16 @@ func (c *Connector) Connect(ctx context.Context, name Name, server Server, dryRu
 }
 
 func (c *Connector) connectFile(name Name, path string, server Server, dryRun bool) (Change, error) {
-	if !c.isInstalled(name, path) {
+	installed, err := c.isInstalled(name, path)
+	if err != nil {
+		return Change{}, err
+	}
+
+	if !installed {
 		return Change{}, fmt.Errorf("%s is %w: %s does not exist", name.Title(), ErrNotInstalled, filepath.Dir(path))
 	}
 
-	path, err := resolveLink(path)
+	path, err = resolveLink(path)
 	if err != nil {
 		return Change{}, err
 	}
@@ -224,15 +235,16 @@ func (c *Connector) connectClaudeCode(ctx context.Context, path string, server S
 	return change, nil
 }
 
-func (c *Connector) isInstalled(name Name, path string) bool {
+func (c *Connector) isInstalled(name Name, path string) (bool, error) {
 	if name == ClaudeCode {
-		_, err := c.lookPath("claude")
-		return err == nil || isFile(path)
+		if _, err := c.lookPath("claude"); err == nil {
+			return true, nil
+		}
+
+		return exists(path)
 	}
 
-	info, err := os.Stat(filepath.Dir(path))
-
-	return err == nil && info.IsDir()
+	return exists(filepath.Dir(path))
 }
 
 // entryOf tells if the configuration has a hirerelay entry and if the entry starts server.
@@ -335,7 +347,11 @@ func readOptionalFile(path string) ([]byte, error) {
 	return content, err
 }
 
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+func exists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+
+	return err == nil, err
 }

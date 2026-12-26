@@ -142,8 +142,8 @@ func TestSource_Postings(t *testing.T) {
 			t.Fatalf("postings: %v", err)
 		}
 
-		if len(postings) != 2 {
-			t.Fatalf("got %d postings, want 2", len(postings))
+		if len(postings) != 3 {
+			t.Fatalf("got %d postings, want 3", len(postings))
 		}
 
 		first := postings[0]
@@ -200,6 +200,20 @@ func TestSource_Postings(t *testing.T) {
 		second := postings[1]
 		if second.Company != "" || !second.PostedAt.IsZero() || second.Workplace != sources.WorkplaceUnknown {
 			t.Fatalf("posting = %+v", second)
+		}
+	})
+
+	t.Run("a posting with a date in another format is kept without the date", func(t *testing.T) {
+		t.Parallel()
+
+		postings, err := newSource(t).Postings(t.Context(), "acme")
+		if err != nil {
+			t.Fatalf("postings: %v", err)
+		}
+
+		third := postings[2]
+		if third.ExternalID != "4003" || third.Title != "Support Engineer" || !third.PostedAt.IsZero() {
+			t.Fatalf("posting = %+v", third)
 		}
 	})
 

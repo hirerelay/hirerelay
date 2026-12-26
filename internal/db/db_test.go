@@ -336,13 +336,17 @@ func TestDatabase_Write(t *testing.T) {
 			panic("work panicked")
 		}
 
-		writeAndRecover := func() {
-			defer func() { _ = recover() }()
+		writeAndRecover := func() (recovered any) {
+			defer func() { recovered = recover() }()
 
 			_ = database.Write(t.Context(), panicAfterInsert)
+
+			return nil
 		}
 
-		writeAndRecover()
+		if recovered := writeAndRecover(); recovered != "work panicked" {
+			t.Fatalf("recovered %v, want the panic of the work to reach the caller", recovered)
+		}
 
 		if err := database.Write(t.Context(), insert("kept")); err != nil {
 			t.Fatalf("write after the panic: %v", err)
