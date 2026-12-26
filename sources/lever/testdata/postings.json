@@ -1,0 +1,50 @@
+[
+  {
+    "additional": "<div>We sponsor visas.</div>",
+    "additionalPlain": "We sponsor visas.",
+    "applyUrl": "https://jobs.lever.co/acme/5a1c9e2e-1111-4c4a-9d6e-000000000001/apply",
+    "categories": {
+      "allLocations": ["Berlin", "Munich"],
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "location": "Berlin",
+      "team": "Platform"
+    },
+    "country": "DE",
+    "createdAt": 1788199939703,
+    "description": "<div>Build <b>Go</b> services.</div>",
+    "descriptionPlain": "Build Go services.",
+    "hostedUrl": "https://jobs.lever.co/acme/5a1c9e2e-1111-4c4a-9d6e-000000000001",
+    "id": "5a1c9e2e-1111-4c4a-9d6e-000000000001",
+    "lists": [
+      {"text": "Requirements & skills", "content": "\n<li>Go</li>\n<li>PostgreSQL &amp; SQLite</li>"}
+    ],
+    "salaryRange": {"currency": "EUR", "interval": "per-year-salary", "max": 90000, "min": 70000},
+    "text": " Senior Go Developer ",
+    "workplaceType": "onsite"
+  },
+  {
+    "additional": "",
+    "categories": {"allLocations": [], "location": "Remote - Europe"},
+    "description": "",
+    "hostedUrl": "https://jobs.lever.co/acme/5a1c9e2e-1111-4c4a-9d6e-000000000002",
+    "id": "5a1c9e2e-1111-4c4a-9d6e-000000000002",
+    "lists": [],
+    "text": "Support Engineer",
+    "workplaceType": "unspecified"
+  },
+  {
+    "categories": {"location": "Limassol, Cyprus"},
+    "hostedUrl": "https://jobs.lever.co/acme/5a1c9e2e-1111-4c4a-9d6e-000000000003",
+    "id": "5a1c9e2e-1111-4c4a-9d6e-000000000003",
+    "text": "Office Manager",
+    "workplaceType": "on-site"
+  },
+  {
+    "categories": {"location": "London"},
+    "hostedUrl": "https://jobs.lever.co/acme/5a1c9e2e-1111-4c4a-9d6e-000000000004",
+    "id": "5a1c9e2e-1111-4c4a-9d6e-000000000004",
+    "text": "Product Designer",
+    "workplaceType": "hybrid"
+  }
+]

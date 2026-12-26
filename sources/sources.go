@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -101,4 +102,18 @@ func WorkplaceFromLocation(location string) Workplace {
 	default:
 		return WorkplaceUnknown
 	}
+}
+
+// JoinLocations joins the locations of a posting with "; " in their order. It skips empty locations and repeats.
+func JoinLocations(locations ...string) string {
+	kept := make([]string, 0, len(locations))
+
+	for _, location := range locations {
+		location = strings.TrimSpace(location)
+		if location != "" && !slices.Contains(kept, location) {
+			kept = append(kept, location)
+		}
+	}
+
+	return strings.Join(kept, "; ")
 }

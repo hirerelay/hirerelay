@@ -1,0 +1,64 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "address": {"postalAddress": {"addressCountry": "Germany", "addressLocality": "Berlin", "addressRegion": ""}},
+      "applyUrl": "https://jobs.ashbyhq.com/acme/0f4c2b8e-2222-4b5d-8e1f-000000000001/application",
+      "department": "Engineering",
+      "descriptionHtml": "<p style=\"min-height:1.5em\">Run <strong>Kubernetes</strong> clusters.</p><ul><li><p>Go</p></li><li><p>Terraform &amp; Helm</p></li></ul>",
+      "descriptionPlain": "Run Kubernetes clusters.",
+      "employmentType": "FullTime",
+      "id": "0f4c2b8e-2222-4b5d-8e1f-000000000001",
+      "isListed": true,
+      "isRemote": true,
+      "jobUrl": "https://jobs.ashbyhq.com/acme/0f4c2b8e-2222-4b5d-8e1f-000000000001",
+      "location": "Berlin",
+      "publishedAt": "2026-11-05T02:20:02.702+00:00",
+      "secondaryLocations": [
+        {"address": {"postalAddress": {"addressCountry": "Netherlands"}}, "location": "Amsterdam"},
+        {"address": {"postalAddress": {"addressCountry": "Germany"}}, "location": "Berlin"}
+      ],
+      "shouldDisplayCompensationOnJobPostings": false,
+      "team": "Platform",
+      "title": " Platform Engineer ",
+      "workplaceType": "Hybrid"
+    },
+    {
+      "id": "0f4c2b8e-2222-4b5d-8e1f-000000000002",
+      "isListed": false,
+      "jobUrl": "https://jobs.ashbyhq.com/acme/0f4c2b8e-2222-4b5d-8e1f-000000000002",
+      "location": "Berlin",
+      "title": "Referral Only Role",
+      "workplaceType": "OnSite"
+    },
+    {
+      "descriptionHtml": "",
+      "id": "0f4c2b8e-2222-4b5d-8e1f-000000000003",
+      "isListed": true,
+      "isRemote": null,
+      "jobUrl": "https://jobs.ashbyhq.com/acme/0f4c2b8e-2222-4b5d-8e1f-000000000003",
+      "location": "Remote (EU)",
+      "publishedAt": "",
+      "secondaryLocations": [],
+      "title": "Support Engineer",
+      "workplaceType": null
+    },
+    {
+      "id": "0f4c2b8e-2222-4b5d-8e1f-000000000004",
+      "isListed": true,
+      "isRemote": false,
+      "jobUrl": "https://jobs.ashbyhq.com/acme/0f4c2b8e-2222-4b5d-8e1f-000000000004",
+      "location": "Limassol, Cyprus",
+      "title": "Office Manager",
+      "workplaceType": "OnSite"
+    },
+    {
+      "id": "0f4c2b8e-2222-4b5d-8e1f-000000000005",
+      "isListed": true,
+      "jobUrl": "https://jobs.ashbyhq.com/acme/0f4c2b8e-2222-4b5d-8e1f-000000000005",
+      "location": "Anywhere",
+      "title": "Developer Advocate",
+      "workplaceType": "Remote"
+    }
+  ]
+}

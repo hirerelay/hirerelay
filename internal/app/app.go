@@ -144,8 +144,9 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				},
 				Commands: []*cli.Command{
 					{
-						Name:      "add",
-						Usage:     "add job boards by URL or as source:slug, such as greenhouse:acme",
+						Name: "add",
+						Usage: "add job boards of Greenhouse, Lever or Ashby by URL " +
+							"or as source:slug, such as greenhouse:acme or lever:acme",
 						Arguments: []cli.Argument{&cli.StringArgs{Name: "address", UsageText: "<address>...", Max: -1}},
 						Action: func(ctx context.Context, cmd *cli.Command) error {
 							return rp.WatchCommand().Run(ctx, cmd.StringArgs("address"))
