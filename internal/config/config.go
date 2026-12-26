@@ -32,12 +32,12 @@ func Load(dbPath string, verbose bool) (Config, error) {
 	}
 
 	if cfg.DBPath == "" {
-		dir, err := defaultDataDir()
+		path, err := DefaultDBPath()
 		if err != nil {
 			return Config{}, err
 		}
 
-		cfg.DBPath = filepath.Join(dir, dbFileName)
+		cfg.DBPath = path
 	}
 
 	abs, err := filepath.Abs(cfg.DBPath)
@@ -64,6 +64,16 @@ func (c Config) Validate() error {
 	}
 
 	return nil
+}
+
+// DefaultDBPath gives the database file in the user data folder, which hirerelay uses without --db.
+func DefaultDBPath() (string, error) {
+	dir, err := defaultDataDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(dir, dbFileName), nil
 }
 
 func defaultDataDir() (string, error) {

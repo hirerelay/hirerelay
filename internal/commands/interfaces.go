@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/internal/harness"
 	"github.com/hirerelay/hirerelay/internal/services"
 )
 
@@ -35,3 +36,11 @@ type WatchlistService interface {
 type SearchService interface {
 	Run(ctx context.Context) (services.SearchReport, error)
 }
+
+type HarnessConnector interface {
+	Statuses(server harness.Server) []harness.Status
+	Connect(ctx context.Context, name harness.Name, server harness.Server, dryRun bool) (harness.Change, error)
+}
+
+// MCPServerFunc gives the command that a harness runs to start this hirerelay.
+type MCPServerFunc func() (harness.Server, error)
