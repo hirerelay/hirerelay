@@ -50,6 +50,48 @@ func (r *JobRepository) Upsert(ctx context.Context, job domain.Job, payload stri
 	return ids[0], nil
 }
 
+// Add saves a new job and returns its ID and true. If a job with the same source and external ID exists, Add changes
+// nothing and returns the ID of that job and false.
+func (r *JobRepository) Add(ctx context.Context, job domain.Job, payload string) (int64, bool, error) {
+	const (
+		insertQuery = `
+			INSERT INTO jobs (source, external_id, url, title, company, location, workplace,
+			                  description, posted_at, raw_payload)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (source, external_id) DO NOTHING
+			RETURNING id
+		`
+		existingQuery = `SELECT id FROM jobs WHERE source = ? AND external_id = ?`
+	)
+
+	var (
+		id      int64
+		created bool
+	)
+
+	save := func(ctx context.Context, tx *sql.Tx) error {
+		arguments := []any{
+			job.Source, job.ExternalID, job.URL, job.Title, job.Company, job.Location, string(job.Workplace),
+			job.Description, formatOptionalTime(job.PostedAt), payload,
+		}
+
+		err := tx.QueryRowContext(ctx, insertQuery, arguments...).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return tx.QueryRowContext(ctx, existingQuery, job.Source, job.ExternalID).Scan(&id)
+		}
+
+		created = err == nil
+
+		return err
+	}
+
+	if err := r.database.Write(ctx, save); err != nil {
+		return 0, false, fmt.Errorf("add job %s/%s: %w", job.Source, job.ExternalID, err)
+	}
+
+	return id, created, nil
+}
+
 // SyncBoard saves the jobs of one complete fetch of a board in one transaction, as Upsert does. Then it closes the
 // open jobs of the board that the fetch did not have.
 func (r *JobRepository) SyncBoard(

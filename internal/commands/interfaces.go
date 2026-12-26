@@ -22,6 +22,7 @@ type Database interface {
 type OpenDatabaseFunc func(ctx context.Context) (Database, error)
 
 type JobService interface {
+	Add(ctx context.Context, manual domain.ManualJob) (services.AddedJob, error)
 	Matching(ctx context.Context, filter domain.JobFilter) (services.JobPage, error)
 	ByID(ctx context.Context, id int64) (services.JobDetails, error)
 	Update(ctx context.Context, id int64, update domain.JobUpdate) (services.JobDetails, error)

@@ -176,6 +176,7 @@ func TestServer(t *testing.T) {
 			"list_jobs":       {readOnly: true},
 			"get_job":         {readOnly: true},
 			"update_job":      {},
+			"add_job":         {openWorld: true},
 			"search_jobs":     {openWorld: true},
 			"list_watchlist":  {readOnly: true},
 			"watch_company":   {openWorld: true},
@@ -238,6 +239,30 @@ func TestServer(t *testing.T) {
 		}
 	})
 
+	t.Run("add_job saves a posting that the user gave and tells if it is new", func(t *testing.T) {
+		t.Parallel()
+
+		session, _ := connect(t)
+
+		type addedJob struct {
+			job
+			Created bool `json:"created"`
+		}
+
+		arguments := `{"url":"https://t.me/remote_jobs/12","title":"Go Developer","workplace":"remote",` +
+			`"description":"We hire Go developers."}`
+
+		first := decode[addedJob](t, call(t, session, "add_job", arguments))
+		if !first.Created || first.Title != "Go Developer" || first.Status != "new" {
+			t.Fatalf("first = %+v, want a new job", first)
+		}
+
+		second := decode[addedJob](t, call(t, session, "add_job", arguments))
+		if second.Created || second.ID != first.ID {
+			t.Fatalf("second = %+v, want job %d that was there", second, first.ID)
+		}
+	})
+
 	t.Run("errors are tool results that the model can read", func(t *testing.T) {
 		t.Parallel()
 
@@ -252,6 +277,7 @@ func TestServer(t *testing.T) {
 			{"update_job", fmt.Sprintf(`{"id":%d}`, id), "nothing to update"},
 			{"update_job", fmt.Sprintf(`{"id":%d,"stauts":"applied"}`, id), "invalid arguments"},
 			{"list_jobs", `{"statuses":["archived"]}`, "unknown job status"},
+			{"add_job", `{"url":"https://t.me/remote_jobs/12"}`, "give the title"},
 		} {
 			result := call(t, session, tc.tool, tc.arguments)
 			if !result.IsError || !strings.Contains(text(result), tc.want) {

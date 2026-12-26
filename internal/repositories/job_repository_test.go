@@ -559,3 +559,42 @@ func TestJobRepository_SyncBoard(t *testing.T) {
 		}
 	})
 }
+
+func TestJobRepository_Add(t *testing.T) {
+	t.Parallel()
+
+	t.Run("saves a new job with status new", func(t *testing.T) {
+		t.Parallel()
+
+		repository := newRepository(t)
+
+		id, created, err := repository.Add(t.Context(), posting("101", "Go Developer"), `{"id":101}`)
+		if err != nil || !created {
+			t.Fatalf("add: created = %v, err = %v", created, err)
+		}
+
+		if got := byID(t, repository, id); got.Title != "Go Developer" || got.Status != domain.StatusNew {
+			t.Fatalf("job = %+v", got)
+		}
+	})
+
+	t.Run("a job that is there already does not change", func(t *testing.T) {
+		t.Parallel()
+
+		repository := newRepository(t)
+		first := upsert(t, repository, posting("101", "Go Developer"))
+
+		if err := repository.Update(t.Context(), first, domain.JobUpdate{Status: domain.StatusApplied}); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+
+		id, created, err := repository.Add(t.Context(), posting("101", "Another Title"), "{}")
+		if err != nil || created || id != first {
+			t.Fatalf("add: id = %d, created = %v, err = %v; want %d, false", id, created, err, first)
+		}
+
+		if got := byID(t, repository, id); got.Title != "Go Developer" || got.Status != domain.StatusApplied {
+			t.Fatalf("job = %+v, want the job as it was", got)
+		}
+	})
+}

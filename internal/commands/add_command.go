@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package commands
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/hirerelay/hirerelay/internal/domain"
+)
+
+// readFromInput is the value of --description that reads the text from stdin.
+const readFromInput = "-"
+
+var ErrNoJobInput = errors.New("give the URL of a posting, or its title and text: " +
+	"hirerelay add <url>, or hirerelay add --title <title> --description - < posting.txt")
+
+// AddCommand saves a job that the user gives by hand and shows it.
+type AddCommand struct {
+	jobService JobService
+	in         io.Reader
+	out        io.Writer
+}
+
+func NewAddCommand(jobService JobService, in io.Reader, out io.Writer) *AddCommand {
+	return &AddCommand{jobService: jobService, in: in, out: out}
+}
+
+func (c *AddCommand) Run(ctx context.Context, manual domain.ManualJob) error {
+	if manual == (domain.ManualJob{}) {
+		return ErrNoJobInput
+	}
+
+	if manual.Description == readFromInput {
+		text, err := io.ReadAll(c.in)
+		if err != nil {
+			return fmt.Errorf("read the description from stdin: %w", err)
+		}
+
+		manual.Description = string(text)
+	}
+
+	added, err := c.jobService.Add(ctx, manual)
+	if errors.Is(err, domain.ErrNoJobTitle) {
+		return fmt.Errorf("%w: hirerelay cannot read this site, so give --title, and the text with "+
+			"--description - < posting.txt", err)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	p := &printer{out: c.out}
+
+	if added.Created {
+		p.printf("Added job #%d.\n\n", added.Job.ID)
+	} else {
+		p.printf("Job #%d is in the list already and did not change.\n\n", added.Job.ID)
+	}
+
+	printDetails(p, added.JobDetails)
+
+	return p.err
+}

@@ -32,7 +32,10 @@ var (
 	errNoJobsList  = errors.New("the response has no jobs list")
 )
 
-var slugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var (
+	slugPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	postingIDPattern = regexp.MustCompile(`^[0-9A-Fa-f][0-9A-Fa-f-]{7,}$`)
+)
 
 type Source struct {
 	client    *http.Client
@@ -91,6 +94,51 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	}
 
 	return postings, nil
+}
+
+// Posting finds one job of the board in the list of all jobs, because the API has no request for one job. Posting also
+// finds a job that the board does not list, because the user has its direct link. It returns sources.ErrNotFound if
+// the board does not have the job, and the same errors as Board for the board.
+func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting, error) {
+	payloads, err := s.jobs(ctx, slug)
+	if err != nil {
+		return sources.Posting{}, err
+	}
+
+	for _, payload := range payloads {
+		var job jobPayload
+		if err := json.Unmarshal(payload, &job); err != nil {
+			return sources.Posting{}, boardError(slug, fmt.Errorf("read a job: %w", err))
+		}
+
+		if strings.EqualFold(job.ID, id) {
+			posting, err := job.posting(payload)
+			if err != nil {
+				return sources.Posting{}, boardError(slug, err)
+			}
+
+			return posting, nil
+		}
+	}
+
+	return sources.Posting{}, boardError(slug, fmt.Errorf("job %q: %w", id, sources.ErrNotFound))
+}
+
+// PostingIDFromURL finds the board slug and the job ID in the URL of a job on an Ashby board or of its application
+// form.
+func (s *Source) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
+	if !strings.EqualFold(u.Hostname(), jobsHost) {
+		return "", "", false
+	}
+
+	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(segments) < 2 {
+		return "", "", false
+	}
+
+	slug, id = segments[0], segments[1]
+
+	return slug, id, slugPattern.MatchString(slug) && postingIDPattern.MatchString(id)
 }
 
 // SlugFromURL finds the board slug in the URL of an Ashby job board or of a job on it.

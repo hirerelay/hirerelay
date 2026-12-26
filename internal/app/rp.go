@@ -33,6 +33,7 @@ const requestTimeout = time.Minute
 // parts that use them need OpenDatabase first.
 type ResourceProvider struct {
 	cfg    config.Config
+	stdin  io.Reader
 	stdout io.Writer
 	logger *slog.Logger
 
@@ -60,11 +61,13 @@ type ResourceProvider struct {
 	watchCommand     *commands.WatchCommand
 	unwatchCommand   *commands.UnwatchCommand
 	connectCommand   *commands.ConnectCommand
+	addCommand       *commands.AddCommand
 }
 
-func NewResourceProvider(cfg config.Config, stdout, stderr io.Writer) *ResourceProvider {
+func NewResourceProvider(cfg config.Config, stdin io.Reader, stdout, stderr io.Writer) *ResourceProvider {
 	return &ResourceProvider{
 		cfg:    cfg,
+		stdin:  stdin,
 		stdout: stdout,
 		logger: slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: cfg.LogLevel})),
 	}
@@ -143,8 +146,13 @@ func (rp *ResourceProvider) BoardRepository() *repositories.BoardRepository {
 
 func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
 	if rp.watchlistService == nil {
-		rp.watchlistService = services.NewWatchlistService(rp.BoardRepository(),
-			rp.GreenhouseSource(), rp.LeverSource(), rp.LeverEUSource(), rp.AshbySource())
+		rp.watchlistService = services.NewWatchlistService(
+			rp.BoardRepository(),
+			rp.GreenhouseSource(),
+			rp.LeverSource(),
+			rp.LeverEUSource(),
+			rp.AshbySource(),
+		)
 	}
 
 	return rp.watchlistService
@@ -152,9 +160,16 @@ func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
 
 func (rp *ResourceProvider) SearchService() *services.SearchService {
 	if rp.searchService == nil {
-		rp.searchService = services.NewSearchService(rp.BoardRepository(), rp.JobRepository(),
-			services.DefaultFetchPolicy(), rp.logger,
-			rp.GreenhouseSource(), rp.LeverSource(), rp.LeverEUSource(), rp.AshbySource())
+		rp.searchService = services.NewSearchService(
+			rp.BoardRepository(),
+			rp.JobRepository(),
+			services.DefaultFetchPolicy(),
+			rp.logger,
+			rp.GreenhouseSource(),
+			rp.LeverSource(),
+			rp.LeverEUSource(),
+			rp.AshbySource(),
+		)
 	}
 
 	return rp.searchService
@@ -170,7 +185,13 @@ func (rp *ResourceProvider) JobRepository() *repositories.JobRepository {
 
 func (rp *ResourceProvider) JobService() *services.JobService {
 	if rp.jobService == nil {
-		rp.jobService = services.NewJobService(rp.JobRepository())
+		rp.jobService = services.NewJobService(
+			rp.JobRepository(),
+			rp.GreenhouseSource(),
+			rp.LeverSource(),
+			rp.LeverEUSource(),
+			rp.AshbySource(),
+		)
 	}
 
 	return rp.jobService
@@ -248,6 +269,14 @@ func (rp *ResourceProvider) UnwatchCommand() *commands.UnwatchCommand {
 	}
 
 	return rp.unwatchCommand
+}
+
+func (rp *ResourceProvider) AddCommand() *commands.AddCommand {
+	if rp.addCommand == nil {
+		rp.addCommand = commands.NewAddCommand(rp.JobService(), rp.stdin, rp.stdout)
+	}
+
+	return rp.addCommand
 }
 
 func (rp *ResourceProvider) ConnectCommand() *commands.ConnectCommand {

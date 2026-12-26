@@ -204,3 +204,55 @@ func TestSource_SlugFromURL(t *testing.T) {
 		}
 	}
 }
+
+func TestSource_Posting(t *testing.T) {
+	t.Parallel()
+
+	t.Run("finds a job that the board does not list, because the user has its link", func(t *testing.T) {
+		t.Parallel()
+
+		posting, err := newSource(t).Posting(t.Context(), "acme", "0F4C2B8E-2222-4B5D-8E1F-000000000002")
+		if err != nil || posting.Title != "Referral Only Role" || posting.Workplace != sources.WorkplaceOnsite {
+			t.Fatalf("posting = %+v, err = %v", posting, err)
+		}
+	})
+
+	t.Run("a job that the board does not have is ErrNotFound", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := newSource(t).Posting(t.Context(), "acme", "0f4c2b8e-2222-4b5d-8e1f-00000000ffff")
+		if !errors.Is(err, sources.ErrNotFound) {
+			t.Fatalf("err = %v, want ErrNotFound", err)
+		}
+	})
+}
+
+func TestSource_PostingIDFromURL(t *testing.T) {
+	t.Parallel()
+
+	id := "0f4c2b8e-2222-4b5d-8e1f-000000000001"
+	tests := []struct {
+		url    string
+		wantOK bool
+	}{
+		{"https://jobs.ashbyhq.com/acme/" + id, true},
+		{"https://jobs.ashbyhq.com/acme/" + id + "/application?utm_source=x", true},
+		{"https://jobs.ashbyhq.com/acme", false},
+		{"https://jobs.ashbyhq.com/acme/embed", false},
+		{"https://example.com/acme/" + id, false},
+	}
+
+	source := ashby.New(http.DefaultClient, ashby.BaseURL, testUserAgent)
+
+	for _, tt := range tests {
+		u, err := url.Parse(tt.url)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tt.url, err)
+		}
+
+		slug, gotID, ok := source.PostingIDFromURL(u)
+		if ok != tt.wantOK || (ok && (slug != "acme" || gotID != id)) {
+			t.Errorf("PostingIDFromURL(%s) = %q, %q, %v; want ok %v", tt.url, slug, gotID, ok, tt.wantOK)
+		}
+	}
+}
