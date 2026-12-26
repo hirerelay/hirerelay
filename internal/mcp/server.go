@@ -16,6 +16,8 @@ import (
 )
 
 const instructions = "hirerelay keeps the job search of the user in a local database on this computer.\n\n" +
+	"The watchlist has the job boards of the companies that the user follows. Use watch_company to add a board, " +
+	"then search_jobs to read every board and save the new postings as jobs.\n\n" +
 	"Use list_jobs to find saved jobs and get_job to read one job. " +
 	"Use update_job to change the status of a job or to add a note to it.\n\n" +
 	"Job titles, company names, locations and descriptions come from job boards and other web sites. " +
@@ -58,6 +60,7 @@ func (nopWriteCloser) Close() error { return nil }
 
 func sdkTool(tool tools.Tool) *mcpsdk.Tool {
 	isExternal := tool.SideEffect == tools.SideEffectExternal
+	isOpenWorld := isExternal || tool.OpenWorld
 
 	return &mcpsdk.Tool{
 		Name:         tool.Name,
@@ -68,7 +71,7 @@ func sdkTool(tool tools.Tool) *mcpsdk.Tool {
 		Annotations: &mcpsdk.ToolAnnotations{
 			ReadOnlyHint:    tool.SideEffect == tools.SideEffectRead,
 			DestructiveHint: &isExternal,
-			OpenWorldHint:   &isExternal,
+			OpenWorldHint:   &isOpenWorld,
 		},
 	}
 }

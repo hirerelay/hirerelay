@@ -56,12 +56,15 @@ func multiLine(text string) string {
 	return strings.Map(dropControl, text)
 }
 
-// locationOf gives the location of a job and, if it is known, the workplace: "Limassol, Cyprus (hybrid)".
+// locationOf gives the location of a job and, if it is known, the workplace: "Limassol, Cyprus (hybrid)". If the
+// location names the workplace already, locationOf does not add it again.
 func locationOf(job domain.Job) string {
 	location := singleLine(job.Location)
 
 	switch {
 	case job.Workplace == domain.WorkplaceUnknown:
+		return location
+	case strings.Contains(strings.ToLower(location), string(job.Workplace)):
 		return location
 	case location == "":
 		return string(job.Workplace)

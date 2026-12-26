@@ -46,7 +46,13 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	}
 
 	repository := repositories.NewJobRepository(database.Pool())
-	server := mcp.NewServer(logger, "test", tools.New(services.NewJobService(repository)))
+	boardRepository := repositories.NewBoardRepository(database.Pool())
+	registry := tools.New(
+		services.NewJobService(repository),
+		services.NewWatchlistService(boardRepository),
+		services.NewSearchService(boardRepository, repository, services.DefaultFetchPolicy(), logger),
+	)
+	server := mcp.NewServer(logger, "test", registry)
 	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
 
 	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
@@ -150,22 +156,38 @@ func TestServer(t *testing.T) {
 			t.Fatalf("list tools: %v", err)
 		}
 
-		readOnly := map[string]bool{}
+		type toolHints struct {
+			readOnly  bool
+			openWorld bool
+		}
+
+		got := map[string]toolHints{}
 		for _, tool := range result.Tools {
 			hints := tool.Annotations
-			if hints == nil || hints.DestructiveHint == nil || *hints.DestructiveHint ||
-				hints.OpenWorldHint == nil || *hints.OpenWorldHint {
-				t.Errorf("%s: hints = %+v, want not destructive and not open world", tool.Name, hints)
+			if hints == nil || hints.DestructiveHint == nil || *hints.DestructiveHint || hints.OpenWorldHint == nil {
+				t.Errorf("%s: hints = %+v, want not destructive and an open-world hint", tool.Name, hints)
 				continue
 			}
 
-			readOnly[tool.Name] = hints.ReadOnlyHint
+			got[tool.Name] = toolHints{readOnly: hints.ReadOnlyHint, openWorld: *hints.OpenWorldHint}
 		}
 
-		want := map[string]bool{"list_jobs": true, "get_job": true, "update_job": false}
-		for name, wantReadOnly := range want {
-			if got, ok := readOnly[name]; !ok || got != wantReadOnly {
-				t.Errorf("%s: read-only = %t, listed = %t; want read-only %t", name, got, ok, wantReadOnly)
+		want := map[string]toolHints{
+			"list_jobs":       {readOnly: true},
+			"get_job":         {readOnly: true},
+			"update_job":      {},
+			"search_jobs":     {openWorld: true},
+			"list_watchlist":  {readOnly: true},
+			"watch_company":   {openWorld: true},
+			"unwatch_company": {},
+		}
+		if len(got) != len(want) {
+			t.Errorf("tools = %v, want %d tools", got, len(want))
+		}
+
+		for name, wantHints := range want {
+			if gotHints, ok := got[name]; !ok || gotHints != wantHints {
+				t.Errorf("%s: hints = %+v, listed = %t; want %+v", name, gotHints, ok, wantHints)
 			}
 		}
 	})

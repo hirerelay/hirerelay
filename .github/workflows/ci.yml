@@ -35,21 +35,29 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26.x"
-      - run: go test ./...
+      - run: go test -race ./...
+      - run: go test -race ./...
+        working-directory: sources
 
   os:
     name: test on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            race: -race
+          - os: windows-latest
+            race: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27.x"
-      - run: go test ./...
+      - run: go test ${{ matrix.race }} ./...
+      - run: go test ${{ matrix.race }} ./...
+        working-directory: sources
 
   build:
     name: build all targets

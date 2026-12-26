@@ -5,6 +5,7 @@ package app_test
 import (
 	"context"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -43,8 +44,15 @@ func TestMCPCommand(t *testing.T) {
 			t.Fatalf("list tools: %v", err)
 		}
 
-		if len(result.Tools) != 3 {
-			t.Errorf("tools = %d, want 3", len(result.Tools))
+		names := make([]string, len(result.Tools))
+		for i, tool := range result.Tools {
+			names[i] = tool.Name
+		}
+
+		for _, want := range []string{"list_jobs", "search_jobs", "watch_company"} {
+			if !slices.Contains(names, want) {
+				t.Errorf("tools = %v, want %s among them", names, want)
+			}
 		}
 
 		if err := session.Close(); err != nil {

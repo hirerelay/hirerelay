@@ -32,11 +32,86 @@ func NewJobRepository(db *sql.DB) *JobRepository {
 
 // Upsert saves a job from a source. If the source gave a job with the same external ID before, Upsert updates the
 // posting and keeps the status and the notes. A closed job becomes open again.
-func (r *JobRepository) Upsert(ctx context.Context, job domain.Job, rawPayload string) (int64, error) {
+func (r *JobRepository) Upsert(ctx context.Context, job domain.Job, payload string) (int64, error) {
+	return upsertJob(ctx, r.db, sql.NullInt64{}, domain.FetchedJob{Job: job, Payload: payload})
+}
+
+// SyncBoard saves the jobs of one complete fetch of a board in one transaction, as Upsert does. Then it closes the
+// open jobs of the board that the fetch did not have.
+func (r *JobRepository) SyncBoard(
+	ctx context.Context, boardID int64, fetched []domain.FetchedJob,
+) (domain.BoardSync, error) {
+	const (
+		isKnownQuery      = `SELECT EXISTS (SELECT 1 FROM jobs WHERE source = ? AND external_id = ?)`
+		closeMissingQuery = `
+			UPDATE jobs SET closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+			WHERE board_id = ? AND closed_at IS NULL
+			  AND external_id NOT IN (SELECT value FROM json_each(?))
+		`
+	)
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	sync := domain.BoardSync{Found: len(fetched)}
+	externalIDs := make([]string, len(fetched))
+	board := sql.NullInt64{Int64: boardID, Valid: true}
+
+	for i, job := range fetched {
+		externalIDs[i] = job.Job.ExternalID
+
+		var known bool
+		if err := tx.QueryRowContext(ctx, isKnownQuery, job.Job.Source, job.Job.ExternalID).Scan(&known); err != nil {
+			return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+		}
+
+		if !known {
+			sync.New++
+		}
+
+		if _, err := upsertJob(ctx, tx, board, job); err != nil {
+			return domain.BoardSync{}, err
+		}
+	}
+
+	seen, err := json.Marshal(externalIDs)
+	if err != nil {
+		return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+	}
+
+	result, err := tx.ExecContext(ctx, closeMissingQuery, boardID, string(seen))
+	if err != nil {
+		return domain.BoardSync{}, fmt.Errorf("close the missing jobs of board %d: %w", boardID, err)
+	}
+
+	closed, err := result.RowsAffected()
+	if err != nil {
+		return domain.BoardSync{}, fmt.Errorf("close the missing jobs of board %d: %w", boardID, err)
+	}
+
+	sync.Closed = int(closed)
+
+	if err := tx.Commit(); err != nil {
+		return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+	}
+
+	return sync, nil
+}
+
+type queryRower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// upsertJob keeps the board that the job has already if board is not valid.
+func upsertJob(ctx context.Context, db queryRower, board sql.NullInt64, fetched domain.FetchedJob) (int64, error) {
 	const query = `
 		INSERT INTO jobs (source, external_id, url, title, company, location, workplace,
-		                  description, posted_at, raw_payload)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                  description, posted_at, raw_payload, board_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (source, external_id) DO UPDATE SET
 			url          = excluded.url,
 			title        = excluded.title,
@@ -47,15 +122,18 @@ func (r *JobRepository) Upsert(ctx context.Context, job domain.Job, rawPayload s
 			posted_at    = excluded.posted_at,
 			last_seen_at = excluded.last_seen_at,
 			closed_at    = NULL,
-			raw_payload  = excluded.raw_payload
+			raw_payload  = excluded.raw_payload,
+			board_id     = coalesce(excluded.board_id, jobs.board_id)
 		RETURNING id
 	`
 
+	job := fetched.Job
+
 	var id int64
 
-	err := r.db.QueryRowContext(ctx, query,
+	err := db.QueryRowContext(ctx, query,
 		job.Source, job.ExternalID, job.URL, job.Title, job.Company, job.Location,
-		string(job.Workplace), job.Description, formatOptionalTime(job.PostedAt), rawPayload,
+		string(job.Workplace), job.Description, formatOptionalTime(job.PostedAt), fetched.Payload, board,
 	).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("save job %s/%s: %w", job.Source, job.ExternalID, err)
