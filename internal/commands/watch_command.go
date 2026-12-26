@@ -15,7 +15,7 @@ var (
 	ErrNoBoardID = errors.New("give the board ID from hirerelay watch: hirerelay watch remove <id>")
 )
 
-const watchHint = "Add a company with: hirerelay watch add https://job-boards.greenhouse.io/<company>"
+const watchHint = "Add a company by the URL of its Greenhouse, Lever or Ashby job board: hirerelay watch add <URL>"
 
 // WatchlistCommand shows the boards on the watchlist and the result of their last search.
 type WatchlistCommand struct {

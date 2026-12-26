@@ -18,11 +18,13 @@ var blockTags = map[string]bool{
 var skippedTags = map[string]bool{"script": true, "style": true, "head": true, "template": true}
 
 // PlainText removes the tags and decodes the entities. Block tags become line breaks, and list items become lines that
-// start with "- ". PlainText removes scripts and styles with their content.
+// start with "- ". A paragraph in a list item stays on the line of the item. PlainText removes scripts and styles with
+// their content.
 func PlainText(document string) string {
 	var text strings.Builder
 
 	skipping := ""
+	atItemStart := false
 
 	for document != "" {
 		start := strings.IndexByte(document, '<')
@@ -30,8 +32,9 @@ func PlainText(document string) string {
 			start = len(document)
 		}
 
-		if skipping == "" {
-			writeCollapsed(&text, document[:start])
+		if segment := document[:start]; skipping == "" {
+			writeCollapsed(&text, segment)
+			atItemStart = atItemStart && strings.TrimSpace(segment) == ""
 		}
 
 		document = document[start:]
@@ -52,13 +55,24 @@ func PlainText(document string) string {
 		case skippedTags[name] && !closing:
 			skipping = name
 		case name == "li" && !closing:
-			text.WriteString("\n- ")
-		case blockTags[name]:
+			startItem(&text)
+
+			atItemStart = true
+		case blockTags[name] && !atItemStart:
 			text.WriteString("\n")
 		}
 	}
 
 	return tidy(html.UnescapeString(text.String()))
+}
+
+func startItem(text *strings.Builder) {
+	written := strings.TrimRight(text.String(), " ")
+	if written != "" && !strings.HasSuffix(written, "\n") {
+		text.WriteString("\n")
+	}
+
+	text.WriteString("- ")
 }
 
 func tagName(tag string) (string, bool) {

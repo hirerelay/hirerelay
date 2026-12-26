@@ -27,6 +27,16 @@ func TestPlainText(t *testing.T) {
 			want:     "You have:\n\n- Go\n- SQL\n\nApply now.",
 		},
 		{
+			name:     "a paragraph in a list item stays on the line of the item",
+			document: `<ul style="a"><li><p style="b">Go</p></li><li><p><strong>SQL</strong> daily</p></li></ul>`,
+			want:     "- Go\n- SQL daily",
+		},
+		{
+			name:     "spaces between the tags of a list do not add empty lines",
+			document: "<ul>\n<li>\n<p>Go</p>\n</li>\n<li><p>SQL</p></li>\n</ul>",
+			want:     "- Go\n- SQL",
+		},
+		{
 			name:     "inline tags keep the spaces around them",
 			document: "<p>Go <strong>and</strong> <em>SQL</em>, daily</p>",
 			want:     "Go and SQL, daily",

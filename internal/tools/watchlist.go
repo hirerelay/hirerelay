@@ -58,9 +58,12 @@ func watchCompanyTool(watchlistService WatchlistService) Tool {
 	return mustNewTool(Tool{
 		Name:  "watch_company",
 		Title: "Watch a company",
-		Description: "Add the job board of a company to the watchlist, so that search_jobs reads it. Give the URL " +
-			"of the board, such as https://job-boards.greenhouse.io/acme, or source:slug, such as greenhouse:acme. " +
-			"hirerelay checks that the board exists. Adding a board again changes nothing.",
+		Description: "Add the job board of a company to the watchlist, so that search_jobs reads it. hirerelay reads " +
+			"boards on Greenhouse, Lever (global and EU) and Ashby. Give the URL of the board or of a job on it, " +
+			"such as https://job-boards.greenhouse.io/acme, https://jobs.lever.co/acme, " +
+			"https://jobs.eu.lever.co/acme or https://jobs.ashbyhq.com/acme, or source:slug, such as " +
+			"greenhouse:acme, lever:acme, lever-eu:acme or ashby:acme. hirerelay checks that the board exists. " +
+			"Adding a board again changes nothing.",
 		SideEffect: SideEffectLocal,
 		OpenWorld:  true,
 	}, watchCompany)

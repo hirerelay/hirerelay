@@ -19,6 +19,7 @@ import (
 
 	"github.com/hirerelay/hirerelay/sources"
 	"github.com/hirerelay/hirerelay/sources/internal/htmltext"
+	"github.com/hirerelay/hirerelay/sources/internal/httpjson"
 )
 
 const (
@@ -119,30 +120,8 @@ func (s *Source) get(ctx context.Context, slug, path string, target any) error {
 		return boardError(slug, errInvalidSlug)
 	}
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/"+slug+path, nil)
-	if err != nil {
+	if err := httpjson.Get(ctx, s.client, s.baseURL+"/"+slug+path, s.userAgent, target); err != nil {
 		return boardError(slug, err)
-	}
-
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", s.userAgent)
-
-	response, err := s.client.Do(request)
-	if err != nil {
-		return boardError(slug, err)
-	}
-	defer func() { _ = response.Body.Close() }()
-
-	switch response.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return boardError(slug, sources.ErrNotFound)
-	default:
-		return boardError(slug, sources.StatusErrorFrom(response))
-	}
-
-	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
-		return boardError(slug, fmt.Errorf("read the response: %w", err))
 	}
 
 	return nil

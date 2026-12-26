@@ -80,3 +80,16 @@ func TestStatusErrorFrom(t *testing.T) {
 		}
 	})
 }
+
+func TestJoinLocations(t *testing.T) {
+	t.Parallel()
+
+	got := sources.JoinLocations("Berlin", "", " Munich ", "Berlin", "Remote - Europe")
+	if want := "Berlin; Munich; Remote - Europe"; got != want {
+		t.Fatalf("JoinLocations = %q, want %q", got, want)
+	}
+
+	if got := sources.JoinLocations(); got != "" {
+		t.Fatalf("JoinLocations() = %q, want empty", got)
+	}
+}

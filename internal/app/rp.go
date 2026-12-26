@@ -21,7 +21,9 @@ import (
 	"github.com/hirerelay/hirerelay/internal/services"
 	"github.com/hirerelay/hirerelay/internal/tools"
 	"github.com/hirerelay/hirerelay/internal/version"
+	"github.com/hirerelay/hirerelay/sources/ashby"
 	"github.com/hirerelay/hirerelay/sources/greenhouse"
+	"github.com/hirerelay/hirerelay/sources/lever"
 )
 
 // requestTimeout limits one HTTP request with its response body. The largest job boards send about 6 MB.
@@ -38,6 +40,9 @@ type ResourceProvider struct {
 
 	httpClient       *http.Client
 	greenhouseSource *greenhouse.Source
+	leverSource      *lever.Source
+	leverEUSource    *lever.Source
+	ashbySource      *ashby.Source
 
 	jobRepository    *repositories.JobRepository
 	boardRepository  *repositories.BoardRepository
@@ -104,6 +109,30 @@ func (rp *ResourceProvider) GreenhouseSource() *greenhouse.Source {
 	return rp.greenhouseSource
 }
 
+func (rp *ResourceProvider) LeverSource() *lever.Source {
+	if rp.leverSource == nil {
+		rp.leverSource = lever.New(rp.HTTPClient(), lever.Global, version.UserAgent())
+	}
+
+	return rp.leverSource
+}
+
+func (rp *ResourceProvider) LeverEUSource() *lever.Source {
+	if rp.leverEUSource == nil {
+		rp.leverEUSource = lever.New(rp.HTTPClient(), lever.EU, version.UserAgent())
+	}
+
+	return rp.leverEUSource
+}
+
+func (rp *ResourceProvider) AshbySource() *ashby.Source {
+	if rp.ashbySource == nil {
+		rp.ashbySource = ashby.New(rp.HTTPClient(), ashby.BaseURL, version.UserAgent())
+	}
+
+	return rp.ashbySource
+}
+
 func (rp *ResourceProvider) BoardRepository() *repositories.BoardRepository {
 	if rp.boardRepository == nil {
 		rp.boardRepository = repositories.NewBoardRepository(rp.database)
@@ -114,7 +143,8 @@ func (rp *ResourceProvider) BoardRepository() *repositories.BoardRepository {
 
 func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
 	if rp.watchlistService == nil {
-		rp.watchlistService = services.NewWatchlistService(rp.BoardRepository(), rp.GreenhouseSource())
+		rp.watchlistService = services.NewWatchlistService(rp.BoardRepository(),
+			rp.GreenhouseSource(), rp.LeverSource(), rp.LeverEUSource(), rp.AshbySource())
 	}
 
 	return rp.watchlistService
@@ -122,8 +152,9 @@ func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
 
 func (rp *ResourceProvider) SearchService() *services.SearchService {
 	if rp.searchService == nil {
-		rp.searchService = services.NewSearchService(
-			rp.BoardRepository(), rp.JobRepository(), services.DefaultFetchPolicy(), rp.logger, rp.GreenhouseSource())
+		rp.searchService = services.NewSearchService(rp.BoardRepository(), rp.JobRepository(),
+			services.DefaultFetchPolicy(), rp.logger,
+			rp.GreenhouseSource(), rp.LeverSource(), rp.LeverEUSource(), rp.AshbySource())
 	}
 
 	return rp.searchService

@@ -103,9 +103,15 @@ func TestWatchCommand(t *testing.T) {
 	t.Run("add rejects an address of an unsupported site and names the supported form", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := run(t, "--db", dbPath(t), "watch", "add", "lever:acme")
-		if !errors.Is(err, services.ErrUnknownBoard) || !strings.Contains(err.Error(), "greenhouse:<slug>") {
-			t.Fatalf("err = %v, want ErrUnknownBoard with greenhouse:<slug>", err)
+		_, err := run(t, "--db", dbPath(t), "watch", "add", "workable:acme")
+		if !errors.Is(err, services.ErrUnknownBoard) {
+			t.Fatalf("err = %v, want ErrUnknownBoard", err)
+		}
+
+		for _, form := range []string{"greenhouse:<slug>", "lever:<slug>", "lever-eu:<slug>", "ashby:<slug>"} {
+			if !strings.Contains(err.Error(), form) {
+				t.Errorf("error does not name %s: %v", form, err)
+			}
 		}
 	})
 }
