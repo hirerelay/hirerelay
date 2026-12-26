@@ -21,7 +21,10 @@ func CurrentServer(dbPath, defaultDBPath string) (Server, error) {
 		return Server{}, fmt.Errorf("find this hirerelay: %w", err)
 	}
 
-	onPath, _ := exec.LookPath(ServerName)
+	onPath, err := exec.LookPath(ServerName)
+	if err != nil {
+		onPath = ""
+	}
 
 	return serverFor(executable, onPath, os.TempDir(), isSameFile, dbPath, defaultDBPath)
 }
@@ -35,10 +38,6 @@ func serverFor(
 	command := executable
 	if onPath != "" && isSame(onPath, executable) {
 		command = onPath
-	}
-
-	if absolute, err := filepath.Abs(command); err == nil {
-		command = absolute
 	}
 
 	if isInside(command, tempDir) || strings.Contains(command, "go-build") {
