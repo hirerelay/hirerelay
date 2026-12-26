@@ -7,11 +7,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
 	"github.com/hirerelay/hirerelay/internal/config"
 	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/internal/harness"
 	"github.com/hirerelay/hirerelay/internal/mcp"
 	"github.com/hirerelay/hirerelay/internal/services"
 	"github.com/hirerelay/hirerelay/internal/version"
@@ -160,6 +162,19 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				},
 			},
 			{
+				Name: "connect",
+				Usage: "add hirerelay to the MCP servers of an AI harness; " +
+					"without a harness, show which harnesses have it",
+				Arguments: []cli.Argument{&cli.StringArg{Name: "harness", UsageText: "[harness]"}},
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "dry-run", Usage: "show the change and change nothing"},
+				},
+				Description: "harnesses: " + harnessNames(),
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return rp.ConnectCommand().Run(ctx, cmd.StringArg("harness"), cmd.Bool("dry-run"))
+				},
+			},
+			{
 				Name:   "mcp",
 				Usage:  "serve the tools to an AI harness over stdin and stdout; the harness starts this command",
 				Before: openDatabase,
@@ -174,6 +189,17 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 }
 
 func leaveExitToMain(context.Context, *cli.Command, error) {}
+
+func harnessNames() string {
+	names := harness.Names()
+
+	parts := make([]string, len(names))
+	for i, name := range names {
+		parts[i] = string(name)
+	}
+
+	return strings.Join(parts, ", ")
+}
 
 func jobStatuses(values []string) []domain.JobStatus {
 	statuses := make([]domain.JobStatus, len(values))

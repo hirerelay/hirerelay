@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package harness
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// fakeClaude records the commands that the connector runs instead of the claude program.
+type fakeClaude struct {
+	commands [][]string
+	err      error
+}
+
+func (f *fakeClaude) run(_ context.Context, name string, args ...string) ([]byte, error) {
+	f.commands = append(f.commands, append([]string{name}, args...))
+	return nil, f.err
+}
+
+type connectorFixture struct {
+	environment Environment
+	connector   *Connector
+	claude      *fakeClaude
+}
+
+func newConnectorFixture(t *testing.T, goos string) connectorFixture {
+	t.Helper()
+
+	home := t.TempDir()
+	environment := Environment{GOOS: goos, Home: home, AppData: filepath.Join(home, "AppData")}
+	claude := &fakeClaude{}
+	findClaude := func(string) (string, error) { return "/usr/local/bin/claude", nil }
+
+	return connectorFixture{
+		environment: environment,
+		connector:   NewConnector(environment, claude.run, findClaude),
+		claude:      claude,
+	}
+}
+
+// install makes the folder of the harness configuration and, if content is not empty, the configuration file.
+func (f connectorFixture) install(t *testing.T, name Name, content string) string {
+	t.Helper()
+
+	path, err := f.environment.ConfigPath(name)
+	if err != nil {
+		t.Fatalf("config path of %s: %v", name, err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("make the folder of %s: %v", name, err)
+	}
+
+	if content != "" {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write the configuration of %s: %v", name, err)
+		}
+	}
+
+	return path
+}
+
+func (f connectorFixture) connect(t *testing.T, name Name, dryRun bool) Change {
+	t.Helper()
+
+	change, err := f.connector.Connect(t.Context(), name, testServer, dryRun)
+	if err != nil {
+		t.Fatalf("connect %s: %v", name, err)
+	}
+
+	return change
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	return string(content)
+}
+
+func TestConnector_Connect(t *testing.T) {
+	t.Parallel()
+
+	t.Run("adds hirerelay to a new Codex configuration that only the owner can read", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		path := f.install(t, Codex, "")
+
+		change := f.connect(t, Codex, false)
+		if change.Backup != "" || change.Unchanged || change.Path != path {
+			t.Fatalf("change = %+v", change)
+		}
+
+		if got := readFile(t, path); !strings.Contains(got, "[mcp_servers.hirerelay]") {
+			t.Fatalf("config.toml =\n%s", got)
+		}
+
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat: %v", err)
+		}
+
+		if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
+			t.Errorf("permissions = %o, want 600", perm)
+		}
+	})
+
+	t.Run("keeps the rest of the file and backs up the old file", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		old := `{"theme": "dark", "mcpServers": {"web": {"command": "npx"}}}`
+		path := f.install(t, Gemini, old)
+
+		change := f.connect(t, Gemini, false)
+
+		if change.Backup != path+backupSuffix || readFile(t, change.Backup) != old {
+			t.Fatalf("backup %q does not hold the old file", change.Backup)
+		}
+
+		got := readFile(t, path)
+		for _, want := range []string{`"theme": "dark"`, `"web"`, `"hirerelay"`} {
+			if !strings.Contains(got, want) {
+				t.Errorf("settings.json has no %s:\n%s", want, got)
+			}
+		}
+	})
+
+	t.Run("a second connect changes nothing", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		path := f.install(t, ClaudeDesktop, "")
+		f.connect(t, ClaudeDesktop, false)
+		first := readFile(t, path)
+
+		if change := f.connect(t, ClaudeDesktop, false); !change.Unchanged {
+			t.Fatalf("change = %+v, want unchanged", change)
+		}
+
+		if readFile(t, path) != first {
+			t.Fatal("the second connect changed the file")
+		}
+	})
+
+	t.Run("replaces an outdated entry", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		path := f.install(t, Cursor, `{"mcpServers": {"hirerelay": {"command": "/old/hirerelay", "args": ["mcp"]}}}`)
+
+		f.connect(t, Cursor, false)
+
+		if got := readFile(t, path); strings.Contains(got, "/old/") || !strings.Contains(got, testServer.Command) {
+			t.Fatalf("mcp.json =\n%s", got)
+		}
+	})
+
+	t.Run("a dry run changes nothing and tells what it would change", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		old := "model = \"gpt-5\"\n"
+		path := f.install(t, Codex, old)
+
+		change := f.connect(t, Codex, true)
+
+		if readFile(t, path) != old {
+			t.Fatal("the dry run changed the file")
+		}
+
+		if _, err := os.Stat(path + backupSuffix); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the dry run made a backup: %v", err)
+		}
+
+		if change.Backup != path+backupSuffix || !strings.Contains(change.Entry, "[mcp_servers.hirerelay]") {
+			t.Fatalf("change = %+v", change)
+		}
+	})
+
+	t.Run("a harness that is not installed is refused and gets no folder", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+
+		_, err := f.connector.Connect(t.Context(), Cursor, testServer, false)
+		if !errors.Is(err, ErrNotInstalled) {
+			t.Fatalf("err = %v, want ErrNotInstalled", err)
+		}
+
+		if _, err := os.Stat(filepath.Join(f.environment.Home, ".cursor")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("connect made the folder of Cursor: %v", err)
+		}
+	})
+
+	t.Run("a file that is not JSON is refused and stays as it is", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		old := "{ \"theme\": \"dark\", // a comment\n}"
+		path := f.install(t, Gemini, old)
+
+		_, err := f.connector.Connect(t.Context(), Gemini, testServer, false)
+		if err == nil || !strings.Contains(err.Error(), "hirerelay connect generic") {
+			t.Fatalf("err = %v, want a hint to print the entry", err)
+		}
+
+		if readFile(t, path) != old {
+			t.Fatal("connect changed a file that it could not read")
+		}
+	})
+
+	t.Run("a configuration file that is a link stays a link", func(t *testing.T) {
+		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip("symbolic links need extra rights on Windows")
+		}
+
+		f := newConnectorFixture(t, "darwin")
+		link := f.install(t, Gemini, "")
+		target := filepath.Join(f.environment.Home, "dotfiles", "settings.json")
+
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			t.Fatalf("make the dotfiles folder: %v", err)
+		}
+
+		if err := os.WriteFile(target, []byte(`{"theme": "dark"}`), 0o600); err != nil {
+			t.Fatalf("write the target: %v", err)
+		}
+
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatalf("make the link: %v", err)
+		}
+
+		f.connect(t, Gemini, false)
+
+		info, err := os.Lstat(link)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("the configuration is no longer a link: %v", err)
+		}
+
+		if !strings.Contains(readFile(t, target), `"hirerelay"`) {
+			t.Fatal("the target of the link has no hirerelay entry")
+		}
+	})
+
+	t.Run("generic gives a complete entry and touches no file", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "linux")
+
+		change := f.connect(t, Generic, false)
+		if !strings.Contains(change.Entry, `"mcpServers"`) || change.Path != "" {
+			t.Fatalf("change = %+v", change)
+		}
+	})
+}
+
+func TestConnector_ConnectClaudeCode(t *testing.T) {
+	t.Parallel()
+
+	add := slices.Concat([]string{"claude", "mcp", "add", "--scope", "user", ServerName, "--"},
+		[]string{testServer.Command}, testServer.Args)
+
+	t.Run("runs claude mcp add in the user scope", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.connect(t, ClaudeCode, false)
+
+		if !slices.EqualFunc(f.claude.commands, [][]string{add}, slices.Equal) {
+			t.Fatalf("commands = %q, want %q", f.claude.commands, add)
+		}
+	})
+
+	t.Run("removes an outdated entry first", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.install(t, ClaudeCode, `{"mcpServers": {"hirerelay": {"type": "stdio", "command": "/old/hirerelay"}}}`)
+
+		f.connect(t, ClaudeCode, false)
+
+		remove := []string{"claude", "mcp", "remove", "--scope", "user", ServerName}
+		if !slices.EqualFunc(f.claude.commands, [][]string{remove, add}, slices.Equal) {
+			t.Fatalf("commands = %q", f.claude.commands)
+		}
+	})
+
+	t.Run("runs nothing when the entry is current or in a dry run", func(t *testing.T) {
+		t.Parallel()
+
+		connected := newConnectorFixture(t, "darwin")
+		const current = `{"type": "stdio", "command": "/opt/homebrew/bin/hirerelay", "args": ["mcp"]}`
+		connected.install(t, ClaudeCode, `{"mcpServers": {"hirerelay": `+current+`}}`)
+
+		if change := connected.connect(t, ClaudeCode, false); !change.Unchanged {
+			t.Fatalf("change = %+v, want unchanged", change)
+		}
+
+		dryRun := newConnectorFixture(t, "darwin")
+		if change := dryRun.connect(t, ClaudeCode, true); len(change.Commands) != 1 {
+			t.Fatalf("dry run change = %+v, want the add command", change)
+		}
+
+		if len(connected.claude.commands)+len(dryRun.claude.commands) != 0 {
+			t.Fatalf("commands = %q and %q, want none", connected.claude.commands, dryRun.claude.commands)
+		}
+	})
+
+	t.Run("without the claude program it names the command to run", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.claude.err = exec.ErrNotFound
+
+		_, err := f.connector.Connect(t.Context(), ClaudeCode, testServer, false)
+		if !errors.Is(err, ErrNotInstalled) || !strings.Contains(err.Error(), "claude mcp add --scope user") {
+			t.Fatalf("err = %v, want ErrNotInstalled with the command", err)
+		}
+	})
+}
+
+func TestConnector_Statuses(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	environment := Environment{GOOS: "linux", Home: home}
+	f := connectorFixture{environment: environment}
+	missingClaude := func(string) (string, error) { return "", exec.ErrNotFound }
+	f.connector = NewConnector(environment, (&fakeClaude{}).run, missingClaude)
+
+	f.install(t, Codex, strings.Join(tomlTable(ServerName, testServer), "\n"))
+	f.install(t, Gemini, `{"mcpServers": {"hirerelay": {"command": "/old/hirerelay", "args": ["mcp"]}}}`)
+	f.install(t, ClaudeCode, `{"numStartups": 3}`)
+
+	want := map[Name]State{
+		ClaudeDesktop: StateUnsupported,
+		Codex:         StateConnected,
+		Gemini:        StateOutdated,
+		ClaudeCode:    StateNotConnected,
+		Cursor:        StateNotInstalled,
+	}
+
+	statuses := f.connector.Statuses(testServer)
+	if len(statuses) != len(want) {
+		t.Fatalf("statuses = %+v, want one for each harness but generic", statuses)
+	}
+
+	for _, status := range statuses {
+		if status.State != want[status.Harness] {
+			t.Errorf("%s: state = %q (err %v), want %q", status.Harness, status.State, status.Err, want[status.Harness])
+		}
+	}
+}
+
+func TestEnvironment_ConfigPath(t *testing.T) {
+	t.Parallel()
+
+	home := filepath.Join(string(filepath.Separator)+"home", "anna")
+
+	tests := []struct {
+		name        string
+		environment Environment
+		harness     Name
+		want        string
+	}{
+		{"Claude Desktop on macOS", Environment{GOOS: "darwin", Home: home}, ClaudeDesktop,
+			filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")},
+		{"Claude Desktop on Windows", Environment{GOOS: "windows", Home: home, AppData: filepath.Join(home, "AppData")},
+			ClaudeDesktop, filepath.Join(home, "AppData", "Claude", "claude_desktop_config.json")},
+		{"Codex with CODEX_HOME", Environment{Home: home, CodexHome: filepath.Join(home, "codex")}, Codex,
+			filepath.Join(home, "codex", "config.toml")},
+		{"Claude Code with CLAUDE_CONFIG_DIR", Environment{Home: home, ClaudeConfigDir: filepath.Join(home, "claude")},
+			ClaudeCode, filepath.Join(home, "claude", ".claude.json")},
+		{"Cursor", Environment{Home: home}, Cursor, filepath.Join(home, ".cursor", "mcp.json")},
+	}
+
+	for _, tt := range tests {
+		if got, err := tt.environment.ConfigPath(tt.harness); err != nil || got != tt.want {
+			t.Errorf("%s: path = %q, %v; want %q", tt.name, got, err, tt.want)
+		}
+	}
+
+	if _, err := (Environment{GOOS: "linux", Home: home}).ConfigPath(ClaudeDesktop); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Claude Desktop on Linux: err = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestParseName(t *testing.T) {
+	t.Parallel()
+
+	if got, err := ParseName(" Claude-Desktop "); err != nil || got != ClaudeDesktop {
+		t.Fatalf("ParseName = %q, %v", got, err)
+	}
+
+	_, err := ParseName("vscode")
+	if !errors.Is(err, ErrUnknownHarness) || !strings.Contains(err.Error(), "claude-desktop, codex") {
+		t.Fatalf("err = %v, want ErrUnknownHarness with the valid names", err)
+	}
+}
+
+func TestServerFor(t *testing.T) {
+	t.Parallel()
+
+	root := string(filepath.Separator)
+	installed := filepath.Join(root, "opt", "homebrew", "Cellar", "hirerelay", "0.1.0", "bin", "hirerelay")
+	onPath := filepath.Join(root, "opt", "homebrew", "bin", "hirerelay")
+	tempDir := filepath.Join(root, "tmp")
+	same := func(string, string) bool { return true }
+	different := func(string, string) bool { return false }
+	defaultDB := filepath.Join(root, "data", "hirerelay.db")
+
+	t.Run("takes the path on PATH when it leads to the same binary", func(t *testing.T) {
+		t.Parallel()
+
+		server, err := serverFor(installed, onPath, tempDir, same, defaultDB, defaultDB)
+		if err != nil || server.Command != onPath || !slices.Equal(server.Args, []string{"mcp"}) {
+			t.Fatalf("server = %+v, %v", server, err)
+		}
+	})
+
+	t.Run("keeps the running binary when PATH has a different one", func(t *testing.T) {
+		t.Parallel()
+
+		server, _ := serverFor(installed, onPath, tempDir, different, defaultDB, defaultDB)
+		if server.Command != installed {
+			t.Fatalf("command = %q, want %q", server.Command, installed)
+		}
+	})
+
+	t.Run("adds the database only when it is not the default one", func(t *testing.T) {
+		t.Parallel()
+
+		other := filepath.Join(root, "work", "jobs.db")
+
+		server, err := serverFor(installed, "", tempDir, same, other, defaultDB)
+		if err != nil || !slices.Equal(server.Args, []string{"--db", other, "mcp"}) {
+			t.Fatalf("server = %+v, %v", server, err)
+		}
+	})
+
+	t.Run("refuses a binary in a temporary folder", func(t *testing.T) {
+		t.Parallel()
+
+		for _, executable := range []string{
+			filepath.Join(tempDir, "hirerelay"),
+			filepath.Join(root, "var", "folders", "go-build123", "exe", "hirerelay"),
+		} {
+			_, err := serverFor(executable, "", tempDir, same, defaultDB, defaultDB)
+			if !errors.Is(err, ErrTemporaryBinary) {
+				t.Errorf("%s: err = %v, want ErrTemporaryBinary", executable, err)
+			}
+		}
+	})
+}

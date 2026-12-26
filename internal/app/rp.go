@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os/exec"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -14,6 +15,7 @@ import (
 	"github.com/hirerelay/hirerelay/internal/commands"
 	"github.com/hirerelay/hirerelay/internal/config"
 	"github.com/hirerelay/hirerelay/internal/db"
+	"github.com/hirerelay/hirerelay/internal/harness"
 	"github.com/hirerelay/hirerelay/internal/mcp"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
@@ -52,6 +54,7 @@ type ResourceProvider struct {
 	watchlistCommand *commands.WatchlistCommand
 	watchCommand     *commands.WatchCommand
 	unwatchCommand   *commands.UnwatchCommand
+	connectCommand   *commands.ConnectCommand
 }
 
 func NewResourceProvider(cfg config.Config, stdout, stderr io.Writer) *ResourceProvider {
@@ -214,6 +217,28 @@ func (rp *ResourceProvider) UnwatchCommand() *commands.UnwatchCommand {
 	}
 
 	return rp.unwatchCommand
+}
+
+func (rp *ResourceProvider) ConnectCommand() *commands.ConnectCommand {
+	if rp.connectCommand == nil {
+		connector := harness.NewConnector(harness.CurrentEnvironment(), runCommand, exec.LookPath)
+		rp.connectCommand = commands.NewConnectCommand(connector, rp.currentServer, rp.stdout)
+	}
+
+	return rp.connectCommand
+}
+
+func (rp *ResourceProvider) currentServer() (harness.Server, error) {
+	defaultDBPath, err := config.DefaultDBPath()
+	if err != nil {
+		return harness.Server{}, err
+	}
+
+	return harness.CurrentServer(rp.cfg.DBPath, defaultDBPath)
+}
+
+func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
 func (rp *ResourceProvider) Close() error {
