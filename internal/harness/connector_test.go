@@ -206,6 +206,38 @@ func TestConnector_Connect(t *testing.T) {
 		}
 	})
 
+	t.Run("a folder that connect cannot check is an error, not a missing harness", func(t *testing.T) {
+		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows does not take away the right to look into a folder with a file mode")
+		}
+
+		f := newConnectorFixture(t, "darwin")
+		locked := filepath.Join(f.environment.Home, "locked")
+		f.environment.CodexHome = filepath.Join(locked, "codex")
+		f.connector = NewConnector(f.environment, f.claude.run, f.connector.lookPath)
+
+		if err := os.MkdirAll(f.environment.CodexHome, 0o700); err != nil {
+			t.Fatalf("make the Codex folder: %v", err)
+		}
+
+		if err := os.Chmod(locked, 0o000); err != nil {
+			t.Fatalf("lock the folder: %v", err)
+		}
+
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+
+		_, err := f.connector.Connect(t.Context(), Codex, testServer, false)
+		if err == nil || errors.Is(err, ErrNotInstalled) {
+			t.Fatalf("err = %v, want the error of the folder check", err)
+		}
+
+		if status := f.connector.status(Codex, testServer); status.Err == nil || status.State != "" {
+			t.Fatalf("status = %+v, want the error of the folder check", status)
+		}
+	})
+
 	t.Run("a file that is not JSON is refused and stays as it is", func(t *testing.T) {
 		t.Parallel()
 
@@ -437,9 +469,9 @@ func TestServerFor(t *testing.T) {
 	t.Run("keeps the running binary when PATH has a different one", func(t *testing.T) {
 		t.Parallel()
 
-		server, _ := serverFor(installed, onPath, tempDir, different, defaultDB, defaultDB)
-		if server.Command != installed {
-			t.Fatalf("command = %q, want %q", server.Command, installed)
+		server, err := serverFor(installed, onPath, tempDir, different, defaultDB, defaultDB)
+		if err != nil || server.Command != installed {
+			t.Fatalf("command = %q, %v; want %q", server.Command, err, installed)
 		}
 	})
 

@@ -148,6 +148,17 @@ func (s *Source) get(ctx context.Context, slug, path string, target any) error {
 	return nil
 }
 
+// publishedAt gives the zero time for a missing date and for a date that is not RFC 3339, because one bad date must not
+// drop the job or the board.
+func publishedAt(value string) time.Time {
+	at, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}
+	}
+
+	return at
+}
+
 func boardError(slug string, err error) error {
 	return fmt.Errorf("greenhouse board %q: %w", slug, err)
 }
@@ -174,8 +185,6 @@ func postingFrom(payload json.RawMessage) (sources.Posting, error) {
 		return sources.Posting{}, errors.New("a job has no ID")
 	}
 
-	postedAt, _ := time.Parse(time.RFC3339, job.FirstPublished)
-
 	return sources.Posting{
 		ExternalID:  strconv.FormatInt(job.ID, 10),
 		URL:         job.AbsoluteURL,
@@ -184,7 +193,7 @@ func postingFrom(payload json.RawMessage) (sources.Posting, error) {
 		Location:    strings.TrimSpace(job.Location.Name),
 		Workplace:   sources.WorkplaceFromLocation(job.Location.Name),
 		Description: htmltext.PlainText(html.UnescapeString(job.Content)),
-		PostedAt:    postedAt,
+		PostedAt:    publishedAt(job.FirstPublished),
 		Payload:     payload,
 	}, nil
 }

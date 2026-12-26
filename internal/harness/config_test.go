@@ -119,8 +119,8 @@ func TestJSONServer(t *testing.T) {
 		t.Fatalf("server = %+v", server)
 	}
 
-	if _, found, _ := jsonServer([]byte(`{"other": 1}`), ServerName); found {
-		t.Fatal("found an entry in a file without mcpServers")
+	if _, found, err := jsonServer([]byte(`{"other": 1}`), ServerName); err != nil || found {
+		t.Fatalf("found = %v, err = %v; want no entry and no error in a file without mcpServers", found, err)
 	}
 }
 
