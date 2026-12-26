@@ -11,19 +11,19 @@ import (
 	"os"
 )
 
-// Init creates the database. If the database exists, Init only reports it.
-type Init struct {
-	path string
-	open OpenDatabaseFunc
-	out  io.Writer
+// InitCommand creates the database. If the database exists, InitCommand only reports it.
+type InitCommand struct {
+	dbPath string
+	open   OpenDatabaseFunc
+	out    io.Writer
 }
 
-func NewInit(path string, open OpenDatabaseFunc, out io.Writer) *Init {
-	return &Init{path: path, open: open, out: out}
+func NewInitCommand(dbPath string, open OpenDatabaseFunc, out io.Writer) *InitCommand {
+	return &InitCommand{dbPath: dbPath, open: open, out: out}
 }
 
-func (c *Init) Run(ctx context.Context) error {
-	_, statErr := os.Stat(c.path)
+func (c *InitCommand) Run(ctx context.Context) error {
+	_, statErr := os.Stat(c.dbPath)
 	existed := !errors.Is(statErr, fs.ErrNotExist)
 
 	database, err := c.open(ctx)

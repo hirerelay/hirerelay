@@ -12,30 +12,31 @@ import (
 	"runtime"
 )
 
-// ErrDoctorFailed tells that one or more checks failed.
 var ErrDoctorFailed = errors.New("doctor found problems")
 
-// Doctor checks the installation. It does not change what it checks. If the
-// database does not exist, Doctor reports it and does not create it.
-type Doctor struct {
-	path         string
+// DoctorCommand checks the installation. It does not change what it checks. If the database does not exist,
+// DoctorCommand reports it and does not create it.
+type DoctorCommand struct {
+	dbPath       string
 	latestSchema int
 	version      string
 	open         OpenDatabaseFunc
 	out          io.Writer
 }
 
-func NewDoctor(path string, latestSchema int, version string, open OpenDatabaseFunc, out io.Writer) *Doctor {
-	return &Doctor{path: path, latestSchema: latestSchema, version: version, open: open, out: out}
+func NewDoctorCommand(
+	dbPath string, latestSchema int, version string, open OpenDatabaseFunc, out io.Writer,
+) *DoctorCommand {
+	return &DoctorCommand{dbPath: dbPath, latestSchema: latestSchema, version: version, open: open, out: out}
 }
 
-func (c *Doctor) Run(ctx context.Context) error {
-	r := &report{out: c.out}
-	r.printf("hirerelay %s (%s, %s/%s)", c.version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+func (c *DoctorCommand) Run(ctx context.Context) error {
+	r := &report{printer: printer{out: c.out}}
+	r.printf("hirerelay %s (%s, %s/%s)\n", c.version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 
-	if _, err := os.Stat(c.path); err != nil {
+	if _, err := os.Stat(c.dbPath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			r.fail("database", "not found at %s; create it with: hirerelay init", c.path)
+			r.fail("database", "not found at %s; create it with: hirerelay init", c.dbPath)
 		} else {
 			r.fail("database", "%v", err)
 		}
@@ -76,26 +77,17 @@ func (c *Doctor) Run(ctx context.Context) error {
 }
 
 type report struct {
-	out    io.Writer
+	printer
 	failed bool
-	err    error
 }
 
 func (r *report) pass(check, format string, args ...any) {
-	r.printf("  ok    %-9s %s", check, fmt.Sprintf(format, args...))
+	r.printf("  ok    %-9s %s\n", check, fmt.Sprintf(format, args...))
 }
 
 func (r *report) fail(check, format string, args ...any) {
 	r.failed = true
-	r.printf("  FAIL  %-9s %s", check, fmt.Sprintf(format, args...))
-}
-
-func (r *report) printf(format string, args ...any) {
-	if r.err != nil {
-		return
-	}
-
-	_, r.err = fmt.Fprintf(r.out, format+"\n", args...)
+	r.printf("  FAIL  %-9s %s\n", check, fmt.Sprintf(format, args...))
 }
 
 func (r *report) result() error {

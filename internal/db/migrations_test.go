@@ -10,16 +10,16 @@ import (
 func TestLoadMigrations_embedded(t *testing.T) {
 	t.Parallel()
 
-	migrations, err := loadMigrations(migrationFiles)
+	loaded, err := loadMigrations(migrationFiles)
 	if err != nil {
 		t.Fatalf("embedded migrations: %v", err)
 	}
 
-	if len(migrations) == 0 {
+	if len(loaded) == 0 {
 		t.Fatal("no embedded migrations")
 	}
 
-	for i, m := range migrations {
+	for i, m := range loaded {
 		if m.version != i+1 {
 			t.Fatalf("migration %d has version %d", i, m.version)
 		}
@@ -29,7 +29,7 @@ func TestLoadMigrations_embedded(t *testing.T) {
 func TestLoadMigrations_rejectsBrokenSets(t *testing.T) {
 	t.Parallel()
 
-	sql := &fstest.MapFile{Data: []byte("CREATE TABLE t (id INTEGER PRIMARY KEY);")}
+	script := &fstest.MapFile{Data: []byte("CREATE TABLE t (id INTEGER PRIMARY KEY);")}
 
 	tests := []struct {
 		name  string
@@ -37,15 +37,15 @@ func TestLoadMigrations_rejectsBrokenSets(t *testing.T) {
 	}{
 		{"no migrations", fstest.MapFS{"migrations/README": &fstest.MapFile{}}},
 		{"gap in numbering", fstest.MapFS{
-			"migrations/0001_first.sql": sql,
-			"migrations/0003_third.sql": sql,
+			"migrations/0001_first.sql": script,
+			"migrations/0003_third.sql": script,
 		}},
-		{"numbering does not start at 1", fstest.MapFS{"migrations/0002_second.sql": sql}},
+		{"numbering does not start at 1", fstest.MapFS{"migrations/0002_second.sql": script}},
 		{"duplicate version", fstest.MapFS{
-			"migrations/0001_first.sql": sql,
-			"migrations/0001_again.sql": sql,
+			"migrations/0001_first.sql": script,
+			"migrations/0001_again.sql": script,
 		}},
-		{"name without a number", fstest.MapFS{"migrations/init.sql": sql}},
+		{"name without a number", fstest.MapFS{"migrations/init.sql": script}},
 		{"empty file", fstest.MapFS{"migrations/0001_first.sql": &fstest.MapFile{Data: []byte("  \n")}}},
 	}
 

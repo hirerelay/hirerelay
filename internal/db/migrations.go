@@ -23,7 +23,7 @@ var migrationNamePattern = regexp.MustCompile(`^(\d{4})_([a-z0-9_]+)\.sql$`)
 type migration struct {
 	version int
 	name    string
-	sql     string
+	script  string
 }
 
 var migrations, migrationsErr = loadMigrations(migrationFiles)
@@ -33,9 +33,8 @@ func LatestSchemaVersion() int {
 	return len(migrations)
 }
 
-// loadMigrations reads migrations/*.sql from fsys. The versions must be 1, 2, 3
-// and so on, without gaps, because user_version is the number of migrations in
-// the database.
+// loadMigrations reads migrations/*.sql from fsys. The versions must be 1, 2, 3 and so on, without gaps, because
+// user_version is the number of migrations in the database.
 func loadMigrations(fsys fs.FS) ([]migration, error) {
 	entries, err := fs.ReadDir(fsys, "migrations")
 	if err != nil {
@@ -65,18 +64,20 @@ func loadMigrations(fsys fs.FS) ([]migration, error) {
 			return nil, fmt.Errorf("migration %q is empty", entry.Name())
 		}
 
-		loaded = append(loaded, migration{version: version, name: match[2], sql: string(data)})
+		loaded = append(loaded, migration{version: version, name: match[2], script: string(data)})
 	}
 
 	if len(loaded) == 0 {
 		return nil, errors.New("no migrations found")
 	}
 
-	slices.SortFunc(loaded, func(a, b migration) int { return cmp.Compare(a.version, b.version) })
+	byVersion := func(a, b migration) int { return cmp.Compare(a.version, b.version) }
+	slices.SortFunc(loaded, byVersion)
 
 	for i, m := range loaded {
 		if m.version != i+1 {
-			return nil, fmt.Errorf("migration %04d_%s: expected version %d; versions must start at 1 without gaps or duplicates",
+			return nil, fmt.Errorf(
+				"migration %04d_%s: expected version %d; versions must start at 1 without gaps or duplicates",
 				m.version, m.name, i+1)
 		}
 	}

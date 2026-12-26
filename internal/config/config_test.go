@@ -116,7 +116,7 @@ func TestLoad(t *testing.T) {
 			t.Fatalf("load: %v", err)
 		}
 
-		dir, err := DefaultDataDir()
+		dir, err := defaultDataDir()
 		if err != nil {
 			t.Fatalf("default data dir: %v", err)
 		}

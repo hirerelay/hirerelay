@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package db opens the SQLite database of hirerelay and keeps its schema
-// current. Only this package configures the SQLite driver.
+// Package db opens the SQLite database of hirerelay and keeps its schema current. Only this package configures the
+// SQLite driver.
 package db
 
 import (
@@ -23,18 +23,19 @@ import (
 // ErrSchemaTooNew tells that a newer hirerelay migrated the database.
 var ErrSchemaTooNew = errors.New("database schema is newer than this hirerelay")
 
-const pragmas = "?_pragma=busy_timeout(5000)&_pragma=journal_mode(wal)&_pragma=foreign_keys(1)&_txlock=immediate"
+const connectionOptions = "?_pragma=busy_timeout(5000)&_pragma=journal_mode(wal)&_pragma=foreign_keys(1)" +
+	"&_txlock=immediate"
 
 const openRetryTimeout = 10 * time.Second
 
 // Database is an open hirerelay database with the latest schema.
 type Database struct {
-	sql  *sql.DB
+	pool *sql.DB
 	path string
 }
 
-// Open opens the database at path. If the file or its folder does not exist,
-// Open creates it. Then Open migrates the database to LatestSchemaVersion.
+// Open opens the database at path. If the file or its folder does not exist, Open creates it. Then Open migrates the
+// database to LatestSchemaVersion.
 func Open(ctx context.Context, logger *slog.Logger, path string) (*Database, error) {
 	if migrationsErr != nil {
 		return nil, migrationsErr
@@ -48,28 +49,27 @@ func Open(ctx context.Context, logger *slog.Logger, path string) (*Database, err
 		return nil, err
 	}
 
-	sqlDB, err := sql.Open("sqlite", path+pragmas)
+	pool, err := sql.Open("sqlite", path+connectionOptions)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	database := &Database{sql: sqlDB, path: path}
+	database := &Database{pool: pool, path: path}
 
-	if err := pingWithRetry(ctx, logger, sqlDB); err != nil {
-		_ = sqlDB.Close()
+	if err := pingWithRetry(ctx, logger, pool); err != nil {
+		_ = pool.Close()
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
 
 	if err := database.migrate(ctx, logger); err != nil {
-		_ = sqlDB.Close()
+		_ = pool.Close()
 		return nil, err
 	}
 
 	return database, nil
 }
 
-// createPrivateFile creates an empty database file with mode 0600. SQLite gives the
-// same mode to the -wal and -shm files.
+// createPrivateFile creates an empty database file with mode 0600. SQLite gives this mode to the -wal and -shm files.
 func createPrivateFile(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
@@ -83,12 +83,11 @@ func createPrivateFile(path string) error {
 	return f.Close()
 }
 
-// pingWithRetry opens the first connection. If two processes create the
-// database at the same time, the change to WAL mode can fail with SQLITE_BUSY.
-// busy_timeout does not apply to this change.
-func pingWithRetry(ctx context.Context, logger *slog.Logger, sqlDB *sql.DB) error {
+// pingWithRetry opens the first connection. If two processes create the database at the same time, the change to WAL
+// mode can fail with SQLITE_BUSY. busy_timeout does not apply to this change.
+func pingWithRetry(ctx context.Context, logger *slog.Logger, pool *sql.DB) error {
 	ping := func() (struct{}, error) {
-		err := sqlDB.PingContext(ctx)
+		err := pool.PingContext(ctx)
 		if err != nil && !isBusy(err) {
 			return struct{}{}, backoff.Permanent(err)
 		}
@@ -127,9 +126,8 @@ func isBusy(err error) bool {
 	return primaryCode == sqlite3.SQLITE_BUSY
 }
 
-// migrate applies the missing migrations in one BEGIN IMMEDIATE transaction. It
-// reads the version again under the lock, because a different process can
-// migrate the database first.
+// migrate applies the missing migrations in one BEGIN IMMEDIATE transaction. It reads the version again under the lock,
+// because a different process can migrate the database first.
 func (d *Database) migrate(ctx context.Context, logger *slog.Logger) error {
 	current, err := d.SchemaVersion(ctx)
 	if err != nil {
@@ -145,7 +143,7 @@ func (d *Database) migrate(ctx context.Context, logger *slog.Logger) error {
 		return schemaTooNewError(current, latest)
 	}
 
-	tx, err := d.sql.BeginTx(ctx, nil)
+	tx, err := d.pool.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin migration: %w", err)
 	}
@@ -160,7 +158,7 @@ func (d *Database) migrate(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	for _, m := range migrations[current:] {
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+		if _, err := tx.ExecContext(ctx, m.script); err != nil {
 			return fmt.Errorf("apply migration %04d_%s: %w", m.version, m.name, err)
 		}
 
@@ -187,15 +185,14 @@ func (d *Database) Path() string {
 	return d.path
 }
 
-// SQL returns the connection pool for the repositories.
-func (d *Database) SQL() *sql.DB {
-	return d.sql
+func (d *Database) Pool() *sql.DB {
+	return d.pool
 }
 
 // SchemaVersion returns the number of migrations that the database has.
 func (d *Database) SchemaVersion(ctx context.Context) (int, error) {
 	var version int
-	if err := d.sql.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+	if err := d.pool.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return 0, fmt.Errorf("read schema version: %w", err)
 	}
 
@@ -204,7 +201,7 @@ func (d *Database) SchemaVersion(ctx context.Context) (int, error) {
 
 func (d *Database) JournalMode(ctx context.Context) (string, error) {
 	var mode string
-	if err := d.sql.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+	if err := d.pool.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
 		return "", fmt.Errorf("read journal mode: %w", err)
 	}
 
@@ -213,7 +210,7 @@ func (d *Database) JournalMode(ctx context.Context) (string, error) {
 
 // CheckWritable makes a test write and then cancels it.
 func (d *Database) CheckWritable(ctx context.Context) error {
-	tx, err := d.sql.BeginTx(ctx, nil)
+	tx, err := d.pool.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin write: %w", err)
 	}
@@ -227,5 +224,5 @@ func (d *Database) CheckWritable(ctx context.Context) error {
 }
 
 func (d *Database) Close() error {
-	return d.sql.Close()
+	return d.pool.Close()
 }

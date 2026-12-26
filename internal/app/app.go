@@ -5,18 +5,27 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/urfave/cli/v3"
 
 	"github.com/hirerelay/hirerelay/internal/config"
+	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/internal/mcp"
+	"github.com/hirerelay/hirerelay/internal/services"
 	"github.com/hirerelay/hirerelay/internal/version"
 )
 
-// Run runs the CLI one time. It writes the command output to stdout and the
-// logs to stderr.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+// Run does the CLI command in args. It writes the command output to stdout and the logs to stderr. Only the mcp command
+// reads stdin.
+func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	var rp *ResourceProvider
+
+	openDatabase := func(ctx context.Context, _ *cli.Command) (context.Context, error) {
+		_, err := rp.OpenDatabase(ctx)
+		return ctx, err
+	}
 
 	root := &cli.Command{
 		Name:           "hirerelay",
@@ -69,6 +78,61 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 					return rp.DoctorCommand().Run(ctx)
 				},
 			},
+			{
+				Name:   "jobs",
+				Usage:  "list the saved jobs, newest first",
+				Before: openDatabase,
+				Flags: []cli.Flag{
+					&cli.StringSliceFlag{
+						Name: "status",
+						Usage: "show only the jobs with these statuses, separated with commas " +
+							"(default: all but dismissed)",
+					},
+					&cli.StringFlag{
+						Name:    "query",
+						Aliases: []string{"q"},
+						Usage:   "show only the jobs that contain all these words",
+					},
+					&cli.IntFlag{
+						Name:  "limit",
+						Value: services.DefaultJobPageSize,
+						Usage: fmt.Sprintf("show at most this number of jobs (maximum %d)", services.MaxJobPageSize),
+					},
+					&cli.IntFlag{Name: "offset", Usage: "skip this number of jobs"},
+				},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return rp.JobsCommand().Run(ctx, domain.JobFilter{
+						Statuses: jobStatuses(cmd.StringSlice("status")),
+						Query:    cmd.String("query"),
+						Limit:    cmd.Int("limit"),
+						Offset:   cmd.Int("offset"),
+					})
+				},
+			},
+			{
+				Name:      "job",
+				Usage:     "show a job; with flags, change its status or add a note first",
+				Before:    openDatabase,
+				Arguments: []cli.Argument{&cli.IntArg{Name: "id", UsageText: "<id>"}},
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "status", Usage: "set this status"},
+					&cli.StringFlag{Name: "note", Usage: "add this note"},
+				},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return rp.JobCommand().Run(ctx, int64(cmd.IntArg("id")), domain.JobUpdate{
+						Status: domain.JobStatus(cmd.String("status")),
+						Note:   cmd.String("note"),
+					})
+				},
+			},
+			{
+				Name:   "mcp",
+				Usage:  "serve the tools to an AI harness over stdin and stdout; the harness starts this command",
+				Before: openDatabase,
+				Action: func(ctx context.Context, _ *cli.Command) error {
+					return mcp.Run(ctx, rp.MCPServer(), stdin, stdout)
+				},
+			},
 		},
 	}
 
@@ -76,3 +140,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 }
 
 func leaveExitToMain(context.Context, *cli.Command, error) {}
+
+func jobStatuses(values []string) []domain.JobStatus {
+	statuses := make([]domain.JobStatus, len(values))
+	for i, value := range values {
+		statuses[i] = domain.JobStatus(value)
+	}
+
+	return statuses
+}

@@ -27,7 +27,7 @@ func dbPath(t *testing.T) string {
 func open(t *testing.T, path string) *db.Database {
 	t.Helper()
 
-	database, err := db.Open(context.Background(), slog.New(slog.DiscardHandler), path)
+	database, err := db.Open(t.Context(), slog.New(slog.DiscardHandler), path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
@@ -44,7 +44,7 @@ func open(t *testing.T, path string) *db.Database {
 func TestOpen(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("creates the file, its folder and the latest schema", func(t *testing.T) {
 		t.Parallel()
@@ -56,13 +56,13 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("database file: %v", err)
 		}
 
-		version, err := database.SchemaVersion(ctx)
+		schema, err := database.SchemaVersion(ctx)
 		if err != nil {
 			t.Fatalf("schema version: %v", err)
 		}
 
-		if version != db.LatestSchemaVersion() {
-			t.Fatalf("schema version = %d, want %d", version, db.LatestSchemaVersion())
+		if schema != db.LatestSchemaVersion() {
+			t.Fatalf("schema version = %d, want %d", schema, db.LatestSchemaVersion())
 		}
 	})
 
@@ -81,7 +81,7 @@ func TestOpen(t *testing.T) {
 		}
 
 		var foreignKeys int
-		if err := database.SQL().QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+		if err := database.Pool().QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
 			t.Fatalf("foreign_keys: %v", err)
 		}
 
@@ -134,7 +134,8 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("first open: %v", err)
 		}
 
-		if _, err := first.SQL().ExecContext(ctx, `INSERT INTO app_meta (key, value) VALUES ('probe', 'kept')`); err != nil {
+		_, err = first.Pool().ExecContext(ctx, `INSERT INTO app_meta (key, value) VALUES ('probe', 'kept')`)
+		if err != nil {
 			t.Fatalf("insert: %v", err)
 		}
 
@@ -143,7 +144,8 @@ func TestOpen(t *testing.T) {
 		}
 
 		var value string
-		if err := open(t, path).SQL().QueryRowContext(ctx, `SELECT value FROM app_meta WHERE key = 'probe'`).Scan(&value); err != nil {
+		row := open(t, path).Pool().QueryRowContext(ctx, `SELECT value FROM app_meta WHERE key = 'probe'`)
+		if err := row.Scan(&value); err != nil {
 			t.Fatalf("select after reopen: %v", err)
 		}
 
@@ -163,7 +165,7 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("first open: %v", err)
 		}
 
-		if _, err := first.SQL().ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", newer)); err != nil {
+		if _, err := first.Pool().ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", newer)); err != nil {
 			t.Fatalf("bump user_version: %v", err)
 		}
 
@@ -214,7 +216,7 @@ func TestOpen_concurrentCreation(t *testing.T) {
 
 	for i := range openers {
 		wg.Go(func() {
-			database, err := db.Open(context.Background(), slog.New(slog.DiscardHandler), path)
+			database, err := db.Open(t.Context(), slog.New(slog.DiscardHandler), path)
 			if err != nil {
 				errs[i] = err
 				return
@@ -241,7 +243,7 @@ func TestDatabase_concurrentWriters(t *testing.T) {
 		rows    = 50
 	)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	path := dbPath(t)
 	open(t, path)
 
@@ -263,7 +265,8 @@ func TestDatabase_concurrentWriters(t *testing.T) {
 	}
 
 	var count int
-	if err := open(t, path).SQL().QueryRowContext(ctx, `SELECT count(*) FROM app_meta WHERE key LIKE 'writer-%'`).Scan(&count); err != nil {
+	row := open(t, path).Pool().QueryRowContext(ctx, `SELECT count(*) FROM app_meta WHERE key LIKE 'writer-%'`)
+	if err := row.Scan(&count); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 
@@ -280,7 +283,7 @@ func writeRows(ctx context.Context, path string, writer, rows int) (err error) {
 	defer func() { err = errors.Join(err, database.Close()) }()
 
 	for i := range rows {
-		tx, err := database.SQL().BeginTx(ctx, nil)
+		tx, err := database.Pool().BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("begin: %w", err)
 		}

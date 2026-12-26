@@ -3,9 +3,13 @@
 // Package commands contains the actions of the CLI commands.
 package commands
 
-import "context"
+import (
+	"context"
 
-// Database is the part of an open database that the commands use.
+	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/internal/services"
+)
+
 type Database interface {
 	Path() string
 	SchemaVersion(ctx context.Context) (int, error)
@@ -13,6 +17,11 @@ type Database interface {
 	CheckWritable(ctx context.Context) error
 }
 
-// OpenDatabaseFunc opens the configured database. If necessary, it creates and
-// migrates the database.
+// OpenDatabaseFunc opens the configured database. If necessary, it creates and migrates the database.
 type OpenDatabaseFunc func(ctx context.Context) (Database, error)
+
+type JobService interface {
+	Matching(ctx context.Context, filter domain.JobFilter) (services.JobPage, error)
+	ByID(ctx context.Context, id int64) (services.JobDetails, error)
+	Update(ctx context.Context, id int64, update domain.JobUpdate) (services.JobDetails, error)
+}
