@@ -6,6 +6,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
+	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -17,7 +19,11 @@ import (
 	"github.com/hirerelay/hirerelay/internal/services"
 	"github.com/hirerelay/hirerelay/internal/tools"
 	"github.com/hirerelay/hirerelay/internal/version"
+	"github.com/hirerelay/hirerelay/sources/greenhouse"
 )
+
+// requestTimeout limits one HTTP request with its response body. The largest job boards send about 6 MB.
+const requestTimeout = time.Minute
 
 // ResourceProvider makes the parts of one run when a command asks for them. The repositories, the services and the
 // parts that use them need OpenDatabase first.
@@ -28,14 +34,24 @@ type ResourceProvider struct {
 
 	database *db.Database
 
-	jobRepository *repositories.JobRepository
-	jobService    *services.JobService
-	mcpServer     *mcpsdk.Server
+	httpClient       *http.Client
+	greenhouseSource *greenhouse.Source
 
-	initCommand   *commands.InitCommand
-	doctorCommand *commands.DoctorCommand
-	jobsCommand   *commands.JobsCommand
-	jobCommand    *commands.JobCommand
+	jobRepository    *repositories.JobRepository
+	boardRepository  *repositories.BoardRepository
+	jobService       *services.JobService
+	watchlistService *services.WatchlistService
+	searchService    *services.SearchService
+	mcpServer        *mcpsdk.Server
+
+	initCommand      *commands.InitCommand
+	doctorCommand    *commands.DoctorCommand
+	jobsCommand      *commands.JobsCommand
+	jobCommand       *commands.JobCommand
+	searchCommand    *commands.SearchCommand
+	watchlistCommand *commands.WatchlistCommand
+	watchCommand     *commands.WatchCommand
+	unwatchCommand   *commands.UnwatchCommand
 }
 
 func NewResourceProvider(cfg config.Config, stdout, stderr io.Writer) *ResourceProvider {
@@ -69,6 +85,47 @@ func (rp *ResourceProvider) openDatabase(ctx context.Context) (commands.Database
 	return database, nil
 }
 
+func (rp *ResourceProvider) HTTPClient() *http.Client {
+	if rp.httpClient == nil {
+		rp.httpClient = &http.Client{Timeout: requestTimeout}
+	}
+
+	return rp.httpClient
+}
+
+func (rp *ResourceProvider) GreenhouseSource() *greenhouse.Source {
+	if rp.greenhouseSource == nil {
+		rp.greenhouseSource = greenhouse.New(rp.HTTPClient(), greenhouse.BaseURL, version.UserAgent())
+	}
+
+	return rp.greenhouseSource
+}
+
+func (rp *ResourceProvider) BoardRepository() *repositories.BoardRepository {
+	if rp.boardRepository == nil {
+		rp.boardRepository = repositories.NewBoardRepository(rp.database.Pool())
+	}
+
+	return rp.boardRepository
+}
+
+func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
+	if rp.watchlistService == nil {
+		rp.watchlistService = services.NewWatchlistService(rp.BoardRepository(), rp.GreenhouseSource())
+	}
+
+	return rp.watchlistService
+}
+
+func (rp *ResourceProvider) SearchService() *services.SearchService {
+	if rp.searchService == nil {
+		rp.searchService = services.NewSearchService(
+			rp.BoardRepository(), rp.JobRepository(), services.DefaultFetchPolicy(), rp.logger, rp.GreenhouseSource())
+	}
+
+	return rp.searchService
+}
+
 func (rp *ResourceProvider) JobRepository() *repositories.JobRepository {
 	if rp.jobRepository == nil {
 		rp.jobRepository = repositories.NewJobRepository(rp.database.Pool())
@@ -87,7 +144,8 @@ func (rp *ResourceProvider) JobService() *services.JobService {
 
 func (rp *ResourceProvider) MCPServer() *mcpsdk.Server {
 	if rp.mcpServer == nil {
-		rp.mcpServer = mcp.NewServer(rp.logger, version.String(), tools.New(rp.JobService()))
+		registry := tools.New(rp.JobService(), rp.WatchlistService(), rp.SearchService())
+		rp.mcpServer = mcp.NewServer(rp.logger, version.String(), registry)
 	}
 
 	return rp.mcpServer
@@ -124,6 +182,38 @@ func (rp *ResourceProvider) JobCommand() *commands.JobCommand {
 	}
 
 	return rp.jobCommand
+}
+
+func (rp *ResourceProvider) SearchCommand() *commands.SearchCommand {
+	if rp.searchCommand == nil {
+		rp.searchCommand = commands.NewSearchCommand(rp.SearchService(), rp.stdout)
+	}
+
+	return rp.searchCommand
+}
+
+func (rp *ResourceProvider) WatchlistCommand() *commands.WatchlistCommand {
+	if rp.watchlistCommand == nil {
+		rp.watchlistCommand = commands.NewWatchlistCommand(rp.WatchlistService(), rp.stdout)
+	}
+
+	return rp.watchlistCommand
+}
+
+func (rp *ResourceProvider) WatchCommand() *commands.WatchCommand {
+	if rp.watchCommand == nil {
+		rp.watchCommand = commands.NewWatchCommand(rp.WatchlistService(), rp.stdout)
+	}
+
+	return rp.watchCommand
+}
+
+func (rp *ResourceProvider) UnwatchCommand() *commands.UnwatchCommand {
+	if rp.unwatchCommand == nil {
+		rp.unwatchCommand = commands.NewUnwatchCommand(rp.WatchlistService(), rp.stdout)
+	}
+
+	return rp.unwatchCommand
 }
 
 func (rp *ResourceProvider) Close() error {

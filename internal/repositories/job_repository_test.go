@@ -3,6 +3,7 @@
 package repositories_test
 
 import (
+	"database/sql"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -20,6 +21,12 @@ var postedAt = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 func newRepository(t *testing.T) *repositories.JobRepository {
 	t.Helper()
 
+	return repositories.NewJobRepository(openPool(t))
+}
+
+func openPool(t *testing.T) *sql.DB {
+	t.Helper()
+
 	dbPath := filepath.Join(t.TempDir(), "hirerelay.db")
 
 	database, err := db.Open(t.Context(), slog.New(slog.DiscardHandler), dbPath)
@@ -33,7 +40,7 @@ func newRepository(t *testing.T) *repositories.JobRepository {
 		}
 	})
 
-	return repositories.NewJobRepository(database.Pool())
+	return database.Pool()
 }
 
 func posting(externalID, title string) domain.Job {
@@ -378,6 +385,145 @@ func TestJobRepository_Update(t *testing.T) {
 
 		if notes, err := repository.Notes(t.Context(), 42); err != nil || len(notes) != 0 {
 			t.Fatalf("notes = %+v, %v; want none", notes, err)
+		}
+	})
+}
+
+func fetchedJobs(jobs ...domain.Job) []domain.FetchedJob {
+	fetched := make([]domain.FetchedJob, len(jobs))
+	for i, job := range jobs {
+		fetched[i] = domain.FetchedJob{Job: job, Payload: `{"id":` + job.ExternalID + `}`}
+	}
+
+	return fetched
+}
+
+func syncBoard(
+	t *testing.T, repository *repositories.JobRepository, boardID int64, fetched []domain.FetchedJob,
+) domain.BoardSync {
+	t.Helper()
+
+	sync, err := repository.SyncBoard(t.Context(), boardID, fetched)
+	if err != nil {
+		t.Fatalf("sync board %d: %v", boardID, err)
+	}
+
+	return sync
+}
+
+func idOf(t *testing.T, repository *repositories.JobRepository, externalID string) int64 {
+	t.Helper()
+
+	for _, id := range matching(t, repository, domain.JobFilter{Statuses: domain.JobStatuses()}) {
+		if byID(t, repository, id).ExternalID == externalID {
+			return id
+		}
+	}
+
+	t.Fatalf("no job with external ID %s", externalID)
+
+	return 0
+}
+
+func TestJobRepository_SyncBoard(t *testing.T) {
+	t.Parallel()
+
+	newRepositories := func(t *testing.T) (*repositories.JobRepository, *repositories.BoardRepository) {
+		t.Helper()
+
+		pool := openPool(t)
+
+		return repositories.NewJobRepository(pool), repositories.NewBoardRepository(pool)
+	}
+
+	t.Run("the first fetch saves every job as new", func(t *testing.T) {
+		t.Parallel()
+
+		jobs, boards := newRepositories(t)
+		board := addBoard(t, boards, "acme", "Acme")
+
+		got := syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Go developer"), posting("2", "Designer")))
+		if want := (domain.BoardSync{Found: 2, New: 2}); got != want {
+			t.Fatalf("sync = %+v, want %+v", got, want)
+		}
+
+		if job := byID(t, jobs, idOf(t, jobs, "1")); job.Title != "Go developer" || job.Closed() {
+			t.Fatalf("job = %+v", job)
+		}
+	})
+
+	t.Run("a job missing from the next fetch is closed and a returning job opens again", func(t *testing.T) {
+		t.Parallel()
+
+		jobs, boards := newRepositories(t)
+		board := addBoard(t, boards, "acme", "Acme")
+		syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Go developer"), posting("2", "Designer")))
+
+		got := syncBoard(t, jobs, board.ID, fetchedJobs(posting("2", "Designer"), posting("3", "Tester")))
+		if want := (domain.BoardSync{Found: 2, New: 1, Closed: 1}); got != want {
+			t.Fatalf("second sync = %+v, want %+v", got, want)
+		}
+
+		closed := byID(t, jobs, idOf(t, jobs, "1"))
+		if !closed.Closed() {
+			t.Fatalf("job 1 is open after it left the board: %+v", closed)
+		}
+
+		checkRecent(t, "closed at", closed.ClosedAt)
+
+		got = syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Go developer"), posting("2", "Designer")))
+		if want := (domain.BoardSync{Found: 2, Closed: 1}); got != want {
+			t.Fatalf("third sync = %+v, want %+v", got, want)
+		}
+
+		if byID(t, jobs, idOf(t, jobs, "1")).Closed() {
+			t.Fatal("job 1 is still closed after it came back")
+		}
+	})
+
+	t.Run("an empty fetch closes every open job of the board", func(t *testing.T) {
+		t.Parallel()
+
+		jobs, boards := newRepositories(t)
+		board := addBoard(t, boards, "acme", "Acme")
+		syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Go developer"), posting("2", "Designer")))
+
+		if got := syncBoard(t, jobs, board.ID, nil); got != (domain.BoardSync{Closed: 2}) {
+			t.Fatalf("sync = %+v, want two closed", got)
+		}
+	})
+
+	t.Run("a fetch closes only the jobs of its own board", func(t *testing.T) {
+		t.Parallel()
+
+		jobs, boards := newRepositories(t)
+		acme := addBoard(t, boards, "acme", "Acme")
+		zeta := addBoard(t, boards, "zeta", "Zeta")
+		syncBoard(t, jobs, acme.ID, fetchedJobs(posting("1", "Go developer")))
+		syncBoard(t, jobs, zeta.ID, fetchedJobs(posting("2", "Designer")))
+		manual := upsert(t, jobs, posting("3", "Tester"))
+
+		syncBoard(t, jobs, acme.ID, nil)
+
+		if byID(t, jobs, idOf(t, jobs, "2")).Closed() || byID(t, jobs, manual).Closed() {
+			t.Fatal("a fetch of one board closed a job of another board or a job without a board")
+		}
+	})
+
+	t.Run("a fetch keeps the status and the notes of a job", func(t *testing.T) {
+		t.Parallel()
+
+		jobs, boards := newRepositories(t)
+		board := addBoard(t, boards, "acme", "Acme")
+		syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Go developer")))
+		id := idOf(t, jobs, "1")
+		update(t, jobs, id, domain.JobUpdate{Status: domain.StatusApplied, Note: "Sent CV"})
+
+		syncBoard(t, jobs, board.ID, fetchedJobs(posting("1", "Senior Go developer")))
+
+		job := byID(t, jobs, id)
+		if job.Status != domain.StatusApplied || job.Title != "Senior Go developer" {
+			t.Fatalf("job = %+v", job)
 		}
 	})
 }

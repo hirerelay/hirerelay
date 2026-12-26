@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
@@ -57,7 +56,7 @@ func (s *JobService) Matching(ctx context.Context, filter domain.JobFilter) (Job
 	}
 
 	if len(statuses) == 0 {
-		statuses = activeStatuses()
+		statuses = domain.ActiveJobStatuses()
 	}
 
 	limit := filter.Limit
@@ -118,7 +117,7 @@ func (s *JobService) Update(ctx context.Context, id int64, update domain.JobUpda
 		update.Status = status
 	}
 
-	if update.Status == "" && update.Note == "" {
+	if update.IsEmpty() {
 		return JobDetails{}, ErrNothingToUpdate
 	}
 
@@ -141,10 +140,4 @@ func parseStatuses(values []domain.JobStatus) ([]domain.JobStatus, error) {
 	}
 
 	return statuses, nil
-}
-
-func activeStatuses() []domain.JobStatus {
-	isDismissed := func(status domain.JobStatus) bool { return status == domain.StatusDismissed }
-
-	return slices.DeleteFunc(domain.JobStatuses(), isDismissed)
 }
