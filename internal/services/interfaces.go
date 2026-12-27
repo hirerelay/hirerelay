@@ -5,6 +5,7 @@ package services
 import (
 	"context"
 	"net/url"
+	"time"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/sources"
@@ -15,6 +16,7 @@ type jobRepository interface {
 	Matching(ctx context.Context, filter domain.JobFilter) ([]domain.Job, error)
 	CountMatching(ctx context.Context, filter domain.JobFilter) (int, error)
 	SyncCareerPage(ctx context.Context, careerPageID int64, fetched []domain.FetchedJob) (domain.CareerPageSync, error)
+	UpsertAll(ctx context.Context, fetched []domain.FetchedJob) (int, error)
 	ByID(ctx context.Context, id int64) (domain.Job, error)
 	Notes(ctx context.Context, jobID int64) ([]domain.Note, error)
 	StatusChanges(ctx context.Context, jobID int64) ([]domain.StatusChange, error)
@@ -36,13 +38,25 @@ type savedSearchRepository interface {
 	DeleteByName(ctx context.Context, name string) error
 }
 
-// jobSource is a system that hirerelay reads postings from, such as Greenhouse: the career pages of the companies and
-// their postings.
-type jobSource interface {
+type aggregatorRepository interface {
+	MarkFetched(ctx context.Context, source string) error
+	LastFetch(ctx context.Context, source string, within time.Duration) (domain.AggregatorFetch, error)
+}
+
+// careerPageSource is a source of career pages, such as Greenhouse: the career pages of the companies and their
+// postings.
+type careerPageSource interface {
 	Info() sources.Info
 	SlugFromURL(u *url.URL) (string, bool)
 	PostingIDFromURL(u *url.URL) (slug, id string, ok bool)
 	CareerPage(ctx context.Context, slug string) (sources.CareerPage, error)
 	Postings(ctx context.Context, slug string) ([]sources.Posting, error)
 	Posting(ctx context.Context, slug, id string) (sources.Posting, error)
+}
+
+// aggregatorSource is a job site with the postings of many companies in one feed, such as Remote OK. It uses the
+// queries if it can search.
+type aggregatorSource interface {
+	Info() sources.Info
+	Postings(ctx context.Context, queries []string) ([]sources.Posting, error)
 }

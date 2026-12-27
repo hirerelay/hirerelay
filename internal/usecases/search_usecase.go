@@ -17,10 +17,10 @@ import (
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-// FetchPolicy tells how a search reads the career pages. Workers is the number of career pages that the search reads at
-// the same time. Attempts counts the first attempt too. The pause before the second attempt is about FirstDelay, and
-// each next pause is Multiplier times longer, with a random change of up to 50% so that the workers do not retry
-// together. MaxRetryTime limits all retries of one career page.
+// FetchPolicy tells how a search reads the career pages and the aggregators. Workers is the number of career pages and
+// aggregators that the search reads at the same time. Attempts counts the first attempt too. The pause before the
+// second attempt is about FirstDelay, and each next pause is Multiplier times longer, with a random change of up to 50%
+// so that the workers do not retry together. MaxRetryTime limits all retries of one career page or aggregator.
 type FetchPolicy struct {
 	Workers      int
 	Attempts     uint
@@ -41,6 +41,7 @@ func DefaultFetchPolicy() FetchPolicy {
 
 type SearchUseCase struct {
 	watchlistService   watchlistService
+	aggregatorService  aggregatorService
 	sourceService      sourceService
 	jobService         jobService
 	savedSearchService savedSearchService
@@ -51,6 +52,7 @@ type SearchUseCase struct {
 // NewSearchUseCase uses at least one worker and one attempt, whatever the policy says.
 func NewSearchUseCase(
 	watchlistService watchlistService,
+	aggregatorService aggregatorService,
 	sourceService sourceService,
 	jobService jobService,
 	savedSearchService savedSearchService,
@@ -62,6 +64,7 @@ func NewSearchUseCase(
 
 	return &SearchUseCase{
 		watchlistService:   watchlistService,
+		aggregatorService:  aggregatorService,
 		sourceService:      sourceService,
 		jobService:         jobService,
 		savedSearchService: savedSearchService,
@@ -78,12 +81,39 @@ type CareerPageResult struct {
 	Err        error
 }
 
-// SearchReport tells what a search found on each career page, and how many new jobs each saved search has after it.
+// AggregatorSkip tells why a search did not read an aggregator.
+type AggregatorSkip string
+
+const (
+	NotSkipped        AggregatorSkip = ""
+	SkipNoSavedSearch AggregatorSkip = "no_saved_search"
+	SkipRecentFetch   AggregatorSkip = "recent_fetch"
+)
+
+// AggregatorResult tells what a search found on one aggregator. Found counts the postings that the aggregator gave,
+// Kept the postings that meet a saved search, and New the kept postings that hirerelay did not have before. Skip tells
+// why the search did not read the aggregator; for SkipRecentFetch, FetchedAt is the time of the last read. If Err is
+// not nil, the search saved nothing from the aggregator.
+type AggregatorResult struct {
+	Aggregator domain.Aggregator
+	Found      int
+	Kept       int
+	New        int
+	Skip       AggregatorSkip
+	FetchedAt  time.Time
+	Err        error
+}
+
+// SearchReport tells what a search found on each career page and on each aggregator, and how many new jobs each saved
+// search has after it.
 type SearchReport struct {
 	CareerPages []CareerPageResult
+	Aggregators []AggregatorResult
 	Searches    []domain.SearchSummary
 }
 
+// Total counts the jobs that the search saved: all jobs of the career pages, and the jobs of the aggregators that meet
+// a saved search.
 func (r SearchReport) Total() domain.CareerPageSync {
 	var total domain.CareerPageSync
 
@@ -93,9 +123,15 @@ func (r SearchReport) Total() domain.CareerPageSync {
 		total.Closed += result.Sync.Closed
 	}
 
+	for _, result := range r.Aggregators {
+		total.Found += result.Kept
+		total.New += result.New
+	}
+
 	return total
 }
 
+// Failed counts the career pages and the aggregators that the search could not read.
 func (r SearchReport) Failed() int {
 	failed := 0
 
@@ -105,19 +141,36 @@ func (r SearchReport) Failed() int {
 		}
 	}
 
+	for _, result := range r.Aggregators {
+		if result.Err != nil {
+			failed++
+		}
+	}
+
 	return failed
 }
 
-// Run fetches every career page on the watchlist and saves the postings as jobs, then counts the new jobs of each saved
-// search. A career page that fails does not stop the others, and it closes none of its jobs. Run returns an error only
-// if it cannot read the watchlist or the saved searches, or if ctx ends.
+// Run fetches every career page on the watchlist and saves the postings as jobs. It also reads each aggregator that
+// was not read within its minimum interval and saves the postings that meet a saved search; without saved searches, it
+// reads no aggregator. Then Run counts the new jobs of each saved search. A career page or an aggregator that fails
+// does not stop the others, and a career page that fails closes none of its jobs. Run returns an error only if it
+// cannot read the watchlist or the saved searches, or if ctx ends.
 func (u *SearchUseCase) Run(ctx context.Context) (SearchReport, error) {
 	careerPages, err := u.watchlistService.CareerPages(ctx)
 	if err != nil {
 		return SearchReport{}, err
 	}
 
-	results := make([]CareerPageResult, len(careerPages))
+	searches, err := u.savedSearchService.All(ctx)
+	if err != nil {
+		return SearchReport{}, err
+	}
+
+	aggregators := u.sourceService.Aggregators()
+	report := SearchReport{
+		CareerPages: make([]CareerPageResult, len(careerPages)),
+		Aggregators: make([]AggregatorResult, len(aggregators)),
+	}
 	slots := make(chan struct{}, u.policy.Workers)
 
 	var workers sync.WaitGroup
@@ -127,7 +180,18 @@ func (u *SearchUseCase) Run(ctx context.Context) (SearchReport, error) {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 
-			results[i] = u.searchCareerPage(ctx, careerPage)
+			report.CareerPages[i] = u.searchCareerPage(ctx, careerPage)
+		}
+
+		workers.Go(search)
+	}
+
+	for i, aggregator := range aggregators {
+		search := func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+
+			report.Aggregators[i] = u.searchAggregator(ctx, aggregator, searches)
 		}
 
 		workers.Go(search)
@@ -136,20 +200,12 @@ func (u *SearchUseCase) Run(ctx context.Context) (SearchReport, error) {
 	workers.Wait()
 
 	if err := ctx.Err(); err != nil {
-		return SearchReport{CareerPages: results}, err
+		return report, err
 	}
 
-	searches, err := u.savedSearchService.All(ctx)
-	if err != nil {
-		return SearchReport{CareerPages: results}, err
-	}
+	report.Searches, err = u.jobService.SearchSummaries(ctx, searches)
 
-	summaries, err := u.jobService.SearchSummaries(ctx, searches)
-	if err != nil {
-		return SearchReport{CareerPages: results}, err
-	}
-
-	return SearchReport{CareerPages: results, Searches: summaries}, nil
+	return report, err
 }
 
 func (u *SearchUseCase) searchCareerPage(ctx context.Context, careerPage domain.CareerPage) CareerPageResult {
@@ -170,7 +226,11 @@ func (u *SearchUseCase) syncCareerPage(
 	ctx context.Context,
 	careerPage domain.CareerPage,
 ) (domain.CareerPageSync, error) {
-	fetched, err := u.fetchWithRetry(ctx, careerPage)
+	fetch := func() ([]domain.FetchedJob, error) {
+		return u.sourceService.Postings(ctx, careerPage)
+	}
+
+	fetched, err := u.fetchWithRetry(ctx, careerPage.String(), fetch)
 	if err != nil {
 		return domain.CareerPageSync{}, err
 	}
@@ -178,9 +238,70 @@ func (u *SearchUseCase) syncCareerPage(
 	return u.jobService.SyncCareerPage(ctx, careerPage.ID, fetched)
 }
 
-func (u *SearchUseCase) fetchWithRetry(ctx context.Context, careerPage domain.CareerPage) ([]domain.FetchedJob, error) {
+func (u *SearchUseCase) searchAggregator(
+	ctx context.Context,
+	aggregator domain.Aggregator,
+	searches []domain.SavedSearch,
+) AggregatorResult {
+	if len(searches) == 0 {
+		return AggregatorResult{Aggregator: aggregator, Skip: SkipNoSavedSearch}
+	}
+
+	last, err := u.aggregatorService.LastFetch(ctx, aggregator)
+	if err != nil {
+		return AggregatorResult{Aggregator: aggregator, Err: err}
+	}
+
+	if last.Recent {
+		return AggregatorResult{Aggregator: aggregator, Skip: SkipRecentFetch, FetchedAt: last.FetchedAt}
+	}
+
+	result, err := u.readAggregator(ctx, aggregator, searches)
+	if err != nil {
+		return AggregatorResult{Aggregator: aggregator, Err: err}
+	}
+
+	result.Err = u.aggregatorService.MarkFetched(ctx, aggregator)
+
+	return result
+}
+
+// readAggregator fetches the postings that the aggregator gives for the queries of the saved searches, and saves the
+// postings that meet one of the searches.
+func (u *SearchUseCase) readAggregator(
+	ctx context.Context,
+	aggregator domain.Aggregator,
+	searches []domain.SavedSearch,
+) (AggregatorResult, error) {
+	queries := domain.SearchQueries(searches)
 	fetch := func() ([]domain.FetchedJob, error) {
-		fetched, err := u.sourceService.Postings(ctx, careerPage)
+		return u.sourceService.AggregatorPostings(ctx, aggregator.Name, queries)
+	}
+
+	fetched, err := u.fetchWithRetry(ctx, aggregator.Name, fetch)
+	if err != nil {
+		return AggregatorResult{}, err
+	}
+
+	kept := domain.MatchingAny(searches, fetched)
+
+	newJobs, err := u.jobService.SaveFound(ctx, kept)
+	if err != nil {
+		return AggregatorResult{}, err
+	}
+
+	return AggregatorResult{Aggregator: aggregator, Found: len(fetched), Kept: len(kept), New: newJobs}, nil
+}
+
+// fetchWithRetry calls fetch again after the errors that can go away, as FetchPolicy tells. The target names what fetch
+// reads in the log.
+func (u *SearchUseCase) fetchWithRetry(
+	ctx context.Context,
+	target string,
+	fetch func() ([]domain.FetchedJob, error),
+) ([]domain.FetchedJob, error) {
+	attempt := func() ([]domain.FetchedJob, error) {
+		fetched, err := fetch()
 		return fetched, retryDecision(err)
 	}
 
@@ -189,19 +310,10 @@ func (u *SearchUseCase) fetchWithRetry(ctx context.Context, careerPage domain.Ca
 	delays.Multiplier = u.policy.Multiplier
 
 	logRetry := func(err error, next time.Duration) {
-		u.logger.DebugContext(
-			ctx,
-			"retrying career page",
-			"career_page",
-			careerPage.String(),
-			"error",
-			err,
-			"delay",
-			next,
-		)
+		u.logger.DebugContext(ctx, "retrying a fetch", "target", target, "error", err, "delay", next)
 	}
 
-	fetched, err := backoff.Retry(ctx, fetch,
+	fetched, err := backoff.Retry(ctx, attempt,
 		backoff.WithBackOff(delays),
 		backoff.WithMaxTries(u.policy.Attempts),
 		backoff.WithMaxElapsedTime(u.policy.MaxRetryTime),

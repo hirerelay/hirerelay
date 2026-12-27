@@ -48,7 +48,7 @@ func addJob(t *testing.T, path, title string) int64 {
 func TestJobsCommand(t *testing.T) {
 	t.Parallel()
 
-	t.Run("lists the saved jobs", func(t *testing.T) {
+	t.Run("lists the saved jobs with their sources", func(t *testing.T) {
 		t.Parallel()
 
 		path := dbPath(t)
@@ -59,7 +59,7 @@ func TestJobsCommand(t *testing.T) {
 			t.Fatalf("jobs: %v", err)
 		}
 
-		for _, want := range []string{"Go Developer", "Acme", "new", "Limassol"} {
+		for _, want := range []string{"Go Developer", "Acme", "greenhouse", "new", "Limassol"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("output lacks %q:\n%s", want, out)
 			}

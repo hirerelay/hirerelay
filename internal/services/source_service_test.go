@@ -5,8 +5,10 @@ package services_test
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/services"
@@ -176,6 +178,73 @@ func TestSourceService_Posting(t *testing.T) {
 		_, found, err := sourceService.Posting(t.Context(), "https://www.linkedin.com/jobs/view/4012345678", "")
 		if err != nil || found {
 			t.Fatalf("Posting: found = %t, err = %v; want false and no error", found, err)
+		}
+	})
+}
+
+func TestSourceService_Aggregators(t *testing.T) {
+	t.Parallel()
+
+	sourceService := services.NewSourceService(testsupport.NewFakeSource()).WithAggregators(
+		testsupport.NewFakeAggregator("feed", 6*time.Hour),
+		testsupport.NewFakeAggregator("search", time.Hour),
+	)
+
+	want := []domain.Aggregator{{Name: "feed", MinInterval: 6 * time.Hour}, {Name: "search", MinInterval: time.Hour}}
+	if got := sourceService.Aggregators(); !slices.Equal(got, want) {
+		t.Fatalf("aggregators = %+v, want %+v", got, want)
+	}
+
+	if got := services.NewSourceService().Aggregators(); len(got) != 0 {
+		t.Errorf("a service without aggregators gives %+v", got)
+	}
+}
+
+func TestSourceService_AggregatorPostings(t *testing.T) {
+	t.Parallel()
+
+	t.Run("gives the postings as jobs of the aggregator and passes the queries", func(t *testing.T) {
+		t.Parallel()
+
+		aggregator := testsupport.NewFakeAggregator(
+			"feed", time.Hour, testsupport.FakeAggregatorPosting("a1", "Go Developer", "Initech"),
+		)
+		sourceService := services.NewSourceService().WithAggregators(aggregator)
+
+		fetched, err := sourceService.AggregatorPostings(t.Context(), "feed", []string{"go developer"})
+		if err != nil || len(fetched) != 1 {
+			t.Fatalf("fetched = %+v, err = %v", fetched, err)
+		}
+
+		job := fetched[0].Job
+		if job.Source != "feed" || job.ExternalID != "a1" || job.Company != "Initech" ||
+			job.Workplace != domain.WorkplaceRemote || fetched[0].Payload != `{"id":"a1"}` {
+			t.Errorf("job = %+v, payload = %s", job, fetched[0].Payload)
+		}
+
+		if reads := aggregator.Reads(); len(reads) != 1 || !slices.Equal(reads[0], []string{"go developer"}) {
+			t.Errorf("reads = %q, want one read with the query", reads)
+		}
+	})
+
+	t.Run("an error of the aggregator comes back as it is", func(t *testing.T) {
+		t.Parallel()
+
+		aggregator := testsupport.NewFakeAggregator("feed", time.Hour)
+		aggregator.FailFor(&sources.StatusError{Status: http.StatusServiceUnavailable}, 1)
+
+		_, err := services.NewSourceService().WithAggregators(aggregator).AggregatorPostings(t.Context(), "feed", nil)
+		if statusErr, ok := errors.AsType[*sources.StatusError](err); !ok || statusErr.Status != 503 {
+			t.Fatalf("err = %v, want the StatusError of the aggregator", err)
+		}
+	})
+
+	t.Run("an unknown aggregator is an error", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := services.NewSourceService().AggregatorPostings(t.Context(), "feed", nil)
+		if err == nil || !strings.Contains(err.Error(), "aggregator feed") {
+			t.Fatalf("err = %v, want an error that names the aggregator", err)
 		}
 	})
 }

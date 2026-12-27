@@ -120,7 +120,8 @@ func TestSearchCommand(t *testing.T) {
 	t.Parallel()
 
 	out, err := run(t, "--db", dbPath(t), "search")
-	if err != nil || !strings.Contains(out, "The watchlist is empty") {
-		t.Fatalf("out = %q, err = %v", out, err)
+	if err != nil || !strings.Contains(out, "The watchlist is empty") ||
+		!strings.Contains(out, "The aggregators need a saved search") {
+		t.Fatalf("out = %q, err = %v; want both hints and no request without a saved search", out, err)
 	}
 }

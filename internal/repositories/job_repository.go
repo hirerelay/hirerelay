@@ -47,6 +47,25 @@ func (r *JobRepository) Upsert(ctx context.Context, job domain.Job, payload stri
 	return ids[0], nil
 }
 
+// UpsertAll saves the jobs as Upsert does and returns the number of new jobs. A job keeps the career page that it has
+// already, and UpsertAll closes no job.
+func (r *JobRepository) UpsertAll(ctx context.Context, fetched []domain.FetchedJob) (int, error) {
+	var newJobs int
+
+	save := func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		_, newJobs, err = upsertJobs(ctx, tx, sql.NullInt64{}, fetched)
+
+		return err
+	}
+
+	if err := r.database.Write(ctx, save); err != nil {
+		return 0, fmt.Errorf("save %d jobs: %w", len(fetched), err)
+	}
+
+	return newJobs, nil
+}
+
 // Add saves a new job and returns its ID and true. If a job with the same source and external ID exists, Add changes
 // nothing and returns the ID of that job and false.
 func (r *JobRepository) Add(ctx context.Context, job domain.Job, payload string) (int64, bool, error) {

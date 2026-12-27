@@ -2,25 +2,31 @@
 
 package services
 
-import "net/url"
+import (
+	"net/url"
 
-// sourceRegistry is the list of the job sources that this hirerelay can read. Its lookups names and parse URLs.
-type sourceRegistry []jobSource
+	"github.com/hirerelay/hirerelay/sources"
+)
 
-func (r sourceRegistry) named(name string) (jobSource, bool) {
-	for _, source := range r {
-		if source.Info().Name == name {
-			return source, true
-		}
-	}
+// sourceRegistry is the list of the job sources that this hirerelay can read. Its lookups only compare names and parse
+// URLs: they send no requests.
+type sourceRegistry struct {
+	careerPageSources []careerPageSource
+	aggregators       []aggregatorSource
+}
 
-	return nil, false
+func (r sourceRegistry) careerPageSource(name string) (careerPageSource, bool) {
+	return sourceNamed(r.careerPageSources, name)
+}
+
+func (r sourceRegistry) aggregator(name string) (aggregatorSource, bool) {
+	return sourceNamed(r.aggregators, name)
 }
 
 // forCareerPageURL finds the source that reads the career page of the URL, and the slug of the career page. The URL
 // can also be the URL of a job on the career page.
-func (r sourceRegistry) forCareerPageURL(u *url.URL) (jobSource, string, bool) {
-	for _, source := range r {
+func (r sourceRegistry) forCareerPageURL(u *url.URL) (careerPageSource, string, bool) {
+	for _, source := range r.careerPageSources {
 		if slug, ok := source.SlugFromURL(u); ok {
 			return source, slug, true
 		}
@@ -30,8 +36,8 @@ func (r sourceRegistry) forCareerPageURL(u *url.URL) (jobSource, string, bool) {
 }
 
 // forPostingURL finds the source that reads the posting of the URL, the slug of its career page and its ID.
-func (r sourceRegistry) forPostingURL(u *url.URL) (jobSource, string, string, bool) {
-	for _, source := range r {
+func (r sourceRegistry) forPostingURL(u *url.URL) (careerPageSource, string, string, bool) {
+	for _, source := range r.careerPageSources {
 		if slug, id, ok := source.PostingIDFromURL(u); ok {
 			return source, slug, id, true
 		}
@@ -40,11 +46,23 @@ func (r sourceRegistry) forPostingURL(u *url.URL) (jobSource, string, string, bo
 	return nil, "", "", false
 }
 
-func (r sourceRegistry) names() []string {
-	names := make([]string, len(r))
-	for i, source := range r {
+func (r sourceRegistry) careerPageSourceNames() []string {
+	names := make([]string, len(r.careerPageSources))
+	for i, source := range r.careerPageSources {
 		names[i] = source.Info().Name
 	}
 
 	return names
+}
+
+func sourceNamed[S interface{ Info() sources.Info }](list []S, name string) (S, bool) {
+	for _, source := range list {
+		if source.Info().Name == name {
+			return source, true
+		}
+	}
+
+	var none S
+
+	return none, false
 }

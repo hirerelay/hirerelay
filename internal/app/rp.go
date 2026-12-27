@@ -24,7 +24,12 @@ import (
 	"github.com/hirerelay/hirerelay/internal/version"
 	"github.com/hirerelay/hirerelay/sources/ashby"
 	"github.com/hirerelay/hirerelay/sources/greenhouse"
+	"github.com/hirerelay/hirerelay/sources/hackernews"
+	"github.com/hirerelay/hirerelay/sources/himalayas"
+	"github.com/hirerelay/hirerelay/sources/jobicy"
 	"github.com/hirerelay/hirerelay/sources/lever"
+	"github.com/hirerelay/hirerelay/sources/remoteok"
+	"github.com/hirerelay/hirerelay/sources/remotive"
 )
 
 // requestTimeout limits one HTTP request with its response body. The largest career pages send about 6 MB.
@@ -45,13 +50,20 @@ type ResourceProvider struct {
 	leverSource      *lever.Source
 	leverEUSource    *lever.Source
 	ashbySource      *ashby.Source
+	remotiveSource   *remotive.Source
+	remoteOKSource   *remoteok.Source
+	jobicySource     *jobicy.Source
+	himalayasSource  *himalayas.Source
+	hackerNewsSource *hackernews.Source
 
 	jobRepository         *repositories.JobRepository
 	careerPageRepository  *repositories.CareerPageRepository
+	aggregatorRepository  *repositories.AggregatorRepository
 	savedSearchRepository *repositories.SavedSearchRepository
 	sourceService         *services.SourceService
 	jobService            *services.JobService
 	watchlistService      *services.WatchlistService
+	aggregatorService     *services.AggregatorService
 	savedSearchService    *services.SavedSearchService
 	jobUseCase            *usecases.JobUseCase
 	watchlistUseCase      *usecases.WatchlistUseCase
@@ -146,13 +158,60 @@ func (rp *ResourceProvider) AshbySource() *ashby.Source {
 	return rp.ashbySource
 }
 
+func (rp *ResourceProvider) RemotiveSource() *remotive.Source {
+	if rp.remotiveSource == nil {
+		rp.remotiveSource = remotive.New(rp.HTTPClient(), remotive.BaseURL, version.UserAgent())
+	}
+
+	return rp.remotiveSource
+}
+
+func (rp *ResourceProvider) RemoteOKSource() *remoteok.Source {
+	if rp.remoteOKSource == nil {
+		rp.remoteOKSource = remoteok.New(rp.HTTPClient(), remoteok.BaseURL, version.UserAgent())
+	}
+
+	return rp.remoteOKSource
+}
+
+func (rp *ResourceProvider) JobicySource() *jobicy.Source {
+	if rp.jobicySource == nil {
+		rp.jobicySource = jobicy.New(rp.HTTPClient(), jobicy.BaseURL, version.UserAgent())
+	}
+
+	return rp.jobicySource
+}
+
+func (rp *ResourceProvider) HimalayasSource() *himalayas.Source {
+	if rp.himalayasSource == nil {
+		rp.himalayasSource = himalayas.New(rp.HTTPClient(), himalayas.BaseURL, version.UserAgent())
+	}
+
+	return rp.himalayasSource
+}
+
+func (rp *ResourceProvider) HackerNewsSource() *hackernews.Source {
+	if rp.hackerNewsSource == nil {
+		rp.hackerNewsSource = hackernews.New(rp.HTTPClient(), hackernews.BaseURL, version.UserAgent())
+	}
+
+	return rp.hackerNewsSource
+}
+
 func (rp *ResourceProvider) SourceService() *services.SourceService {
 	if rp.sourceService == nil {
-		rp.sourceService = services.NewSourceService(
+		careerPageSources := services.NewSourceService(
 			rp.GreenhouseSource(),
 			rp.LeverSource(),
 			rp.LeverEUSource(),
 			rp.AshbySource(),
+		)
+		rp.sourceService = careerPageSources.WithAggregators(
+			rp.RemotiveSource(),
+			rp.RemoteOKSource(),
+			rp.JobicySource(),
+			rp.HimalayasSource(),
+			rp.HackerNewsSource(),
 		)
 	}
 
@@ -173,6 +232,22 @@ func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
 	}
 
 	return rp.watchlistService
+}
+
+func (rp *ResourceProvider) AggregatorRepository() *repositories.AggregatorRepository {
+	if rp.aggregatorRepository == nil {
+		rp.aggregatorRepository = repositories.NewAggregatorRepository(rp.database)
+	}
+
+	return rp.aggregatorRepository
+}
+
+func (rp *ResourceProvider) AggregatorService() *services.AggregatorService {
+	if rp.aggregatorService == nil {
+		rp.aggregatorService = services.NewAggregatorService(rp.AggregatorRepository())
+	}
+
+	return rp.aggregatorService
 }
 
 func (rp *ResourceProvider) JobRepository() *repositories.JobRepository {
@@ -235,6 +310,7 @@ func (rp *ResourceProvider) SearchUseCase() *usecases.SearchUseCase {
 	if rp.searchUseCase == nil {
 		rp.searchUseCase = usecases.NewSearchUseCase(
 			rp.WatchlistService(),
+			rp.AggregatorService(),
 			rp.SourceService(),
 			rp.JobService(),
 			rp.SavedSearchService(),

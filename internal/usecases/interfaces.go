@@ -9,9 +9,15 @@ import (
 	"github.com/hirerelay/hirerelay/internal/services"
 )
 
+type aggregatorService interface {
+	LastFetch(ctx context.Context, aggregator domain.Aggregator) (domain.AggregatorFetch, error)
+	MarkFetched(ctx context.Context, aggregator domain.Aggregator) error
+}
+
 type jobService interface {
 	Add(ctx context.Context, fetched domain.FetchedJob) (services.AddedJob, error)
 	Matching(ctx context.Context, filter domain.JobFilter) (services.JobPage, error)
+	SaveFound(ctx context.Context, fetched []domain.FetchedJob) (int, error)
 	SearchSummaries(ctx context.Context, searches []domain.SavedSearch) ([]domain.SearchSummary, error)
 	SyncCareerPage(ctx context.Context, careerPageID int64, fetched []domain.FetchedJob) (domain.CareerPageSync, error)
 }
@@ -26,6 +32,8 @@ type sourceService interface {
 	CareerPage(ctx context.Context, address string) (domain.CareerPage, error)
 	Postings(ctx context.Context, careerPage domain.CareerPage) ([]domain.FetchedJob, error)
 	Posting(ctx context.Context, address, company string) (domain.FetchedJob, bool, error)
+	Aggregators() []domain.Aggregator
+	AggregatorPostings(ctx context.Context, name string, queries []string) ([]domain.FetchedJob, error)
 }
 
 type watchlistService interface {

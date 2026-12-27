@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ type searchFixture struct {
 	source             *testsupport.FakeSource
 }
 
-func newSearchFixture(t *testing.T) searchFixture {
+func newSearchFixture(t *testing.T, aggregators ...*testsupport.FakeAggregator) searchFixture {
 	t.Helper()
 
 	database := testsupport.OpenDatabase(t)
@@ -43,17 +44,33 @@ func newSearchFixture(t *testing.T) searchFixture {
 	jobRepository := repositories.NewJobRepository(database)
 	jobService := services.NewJobService(jobRepository)
 	watchlistService := services.NewWatchlistService(repositories.NewCareerPageRepository(database))
-	sourceService := services.NewSourceService(source)
+	aggregatorService := services.NewAggregatorService(repositories.NewAggregatorRepository(database))
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
 	logger := slog.New(slog.DiscardHandler)
 
+	sourceService := services.NewSourceService(source)
+	for _, aggregator := range aggregators {
+		sourceService = sourceService.WithAggregators(aggregator)
+	}
+
+	searchUseCase := usecases.NewSearchUseCase(
+		watchlistService, aggregatorService, sourceService, jobService, savedSearchService, testFetchPolicy, logger,
+	)
+
 	return searchFixture{
-		searchUseCase: usecases.NewSearchUseCase(
-			watchlistService, sourceService, jobService, savedSearchService, testFetchPolicy, logger),
+		searchUseCase:      searchUseCase,
 		watchlistService:   watchlistService,
 		savedSearchService: savedSearchService,
 		jobRepository:      jobRepository,
 		source:             source,
+	}
+}
+
+func (f searchFixture) saveSearch(t *testing.T, name string, criteria domain.JobCriteria) {
+	t.Helper()
+
+	if _, _, err := f.savedSearchService.Save(t.Context(), name, criteria); err != nil {
+		t.Fatalf("save search %s: %v", name, err)
 	}
 }
 
@@ -213,10 +230,7 @@ func TestSearchUseCase_Run(t *testing.T) {
 			testsupport.FakePosting("2", "Designer"),
 		)
 
-		_, _, err := f.savedSearchService.Save(t.Context(), "go", domain.JobCriteria{Titles: []string{"go developer"}})
-		if err != nil {
-			t.Fatalf("save search: %v", err)
-		}
+		f.saveSearch(t, "go", domain.JobCriteria{Titles: []string{"go developer"}})
 
 		report := f.run(t)
 		if len(report.Searches) != 1 || report.Searches[0].Search.Name != "go" || report.Searches[0].New != 1 {
@@ -241,6 +255,132 @@ func TestSearchUseCase_Run(t *testing.T) {
 
 		if total := f.run(t).Total(); total != (domain.CareerPageSync{Found: 1, Closed: 1}) {
 			t.Fatalf("total = %+v", total)
+		}
+	})
+}
+
+func TestSearchUseCase_Run_aggregators(t *testing.T) {
+	t.Parallel()
+
+	goSearch := domain.JobCriteria{Titles: []string{"go developer"}}
+
+	newAggregator := func(name string, minInterval time.Duration) *testsupport.FakeAggregator {
+		return testsupport.NewFakeAggregator(name, minInterval,
+			testsupport.FakeAggregatorPosting(name+"-1", "Senior Go Developer", "Initech"),
+			testsupport.FakeAggregatorPosting(name+"-2", "Sales Manager", "Initech"),
+		)
+	}
+
+	t.Run("saves only the postings that meet a saved search and sends the queries of the searches", func(t *testing.T) {
+		t.Parallel()
+
+		aggregator := newAggregator("feed", time.Hour)
+		f := newSearchFixture(t, aggregator)
+		f.saveSearch(t, "go", goSearch)
+		f.saveSearch(t, "data", domain.JobCriteria{Keywords: []string{"PostgreSQL"}})
+
+		report := f.run(t)
+
+		want := usecases.AggregatorResult{
+			Aggregator: domain.Aggregator{Name: "feed", MinInterval: time.Hour}, Found: 2, Kept: 1, New: 1,
+		}
+		if len(report.Aggregators) != 1 || report.Aggregators[0] != want {
+			t.Fatalf("aggregators = %+v, want %+v", report.Aggregators, want)
+		}
+
+		if total := report.Total(); total != (domain.CareerPageSync{Found: 1, New: 1}) || report.Failed() != 0 {
+			t.Errorf("total = %+v, failed = %d", total, report.Failed())
+		}
+
+		jobs := f.jobs(t)
+		if len(jobs) != 1 || jobs[0].Source != "feed" || jobs[0].Title != "Senior Go Developer" {
+			t.Fatalf("jobs = %+v, want the Go job of the aggregator", jobs)
+		}
+
+		wantQueries := []string{"PostgreSQL", "go developer"}
+		if reads := aggregator.Reads(); len(reads) != 1 || !slices.Equal(reads[0], wantQueries) {
+			t.Errorf("reads = %q, want one read with %q: the searches come by name", reads, wantQueries)
+		}
+
+		if summary := report.Searches[1]; summary.Search.Name != "go" || summary.New != 1 {
+			t.Errorf("searches = %+v, want go with the new job of the aggregator", report.Searches)
+		}
+	})
+
+	t.Run("without saved searches no aggregator is read", func(t *testing.T) {
+		t.Parallel()
+
+		aggregator := newAggregator("feed", time.Hour)
+		report := newSearchFixture(t, aggregator).run(t)
+
+		if len(report.Aggregators) != 1 || report.Aggregators[0].Skip != usecases.SkipNoSavedSearch {
+			t.Fatalf("aggregators = %+v, want feed skipped for no saved search", report.Aggregators)
+		}
+
+		if reads := aggregator.Reads(); len(reads) != 0 {
+			t.Errorf("the aggregator was read %d times", len(reads))
+		}
+	})
+
+	t.Run("an aggregator read within its minimum interval is not read again", func(t *testing.T) {
+		t.Parallel()
+
+		slow, fast := newAggregator("slow", time.Hour), newAggregator("fast", 0)
+		f := newSearchFixture(t, slow, fast)
+		f.saveSearch(t, "go", goSearch)
+		f.run(t)
+
+		report := f.run(t)
+
+		skipped := report.Aggregators[0]
+		if skipped.Skip != usecases.SkipRecentFetch || skipped.FetchedAt.IsZero() || skipped.Found != 0 {
+			t.Errorf("slow = %+v, want it skipped with the time of the last read", skipped)
+		}
+
+		if read := report.Aggregators[1]; read.Skip != usecases.NotSkipped || read.Found != 2 || read.New != 0 {
+			t.Errorf("fast = %+v, want it read again without new jobs", read)
+		}
+
+		if reads := len(slow.Reads()); reads != 1 {
+			t.Errorf("slow was read %d times, want 1", reads)
+		}
+	})
+
+	t.Run("a failed aggregator does not stop the others and is read again by the next search", func(t *testing.T) {
+		t.Parallel()
+
+		broken, working := newAggregator("broken", time.Hour), newAggregator("working", time.Hour)
+		broken.FailFor(&sources.StatusError{Status: http.StatusForbidden}, 1)
+
+		f := newSearchFixture(t, broken, working)
+		f.saveSearch(t, "go", goSearch)
+		f.watch(t, "acme", "Acme", testsupport.FakePosting("1", "Go developer"))
+
+		report := f.run(t)
+		if report.Aggregators[0].Err == nil || report.Aggregators[1].Err != nil || report.Failed() != 1 {
+			t.Fatalf("aggregators = %+v, want the error on broken only", report.Aggregators)
+		}
+
+		if total := report.Total(); total.New != 2 {
+			t.Errorf("total = %+v, want the jobs of the career page and of working", total)
+		}
+
+		if again := f.run(t).Aggregators[0]; again.Err != nil || again.Skip != usecases.NotSkipped || again.New != 1 {
+			t.Errorf("broken in the next search = %+v, want it read", again)
+		}
+	})
+
+	t.Run("a server error of an aggregator is retried", func(t *testing.T) {
+		t.Parallel()
+
+		aggregator := newAggregator("feed", time.Hour)
+		aggregator.FailFor(&sources.StatusError{Status: http.StatusServiceUnavailable}, 1)
+
+		f := newSearchFixture(t, aggregator)
+		f.saveSearch(t, "go", goSearch)
+
+		if result := f.run(t).Aggregators[0]; result.Err != nil || result.New != 1 || len(aggregator.Reads()) != 2 {
+			t.Fatalf("result = %+v after %d reads, want the jobs after a second read", result, len(aggregator.Reads()))
 		}
 	})
 }
