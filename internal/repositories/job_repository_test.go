@@ -532,6 +532,46 @@ func idOf(t *testing.T, repository *repositories.JobRepository, externalID strin
 	return 0
 }
 
+func TestJobRepository_UpsertAll(t *testing.T) {
+	t.Parallel()
+
+	t.Run("saves the jobs and counts the new ones", func(t *testing.T) {
+		t.Parallel()
+
+		repository := newRepository(t)
+		upsert(t, repository, posting("1", "Go developer"))
+
+		newJobs, err := repository.UpsertAll(
+			t.Context(),
+			fetchedJobs(posting("1", "Senior Go developer"), posting("2", "Designer")),
+		)
+		if err != nil || newJobs != 1 {
+			t.Fatalf("new jobs = %d, err = %v; want 1", newJobs, err)
+		}
+
+		if got := byID(t, repository, idOf(t, repository, "1")); got.Title != "Senior Go developer" {
+			t.Errorf("known job = %+v, want the new title", got)
+		}
+	})
+
+	t.Run("a job of a career page stays a job of the career page", func(t *testing.T) {
+		t.Parallel()
+
+		database := openDatabase(t)
+		jobs := repositories.NewJobRepository(database)
+		careerPage := addCareerPage(t, repositories.NewCareerPageRepository(database), "acme", "Acme")
+		syncCareerPage(t, jobs, careerPage.ID, fetchedJobs(posting("1", "Go developer"), posting("2", "Designer")))
+
+		if _, err := jobs.UpsertAll(t.Context(), fetchedJobs(posting("1", "Go developer"))); err != nil {
+			t.Fatalf("upsert all: %v", err)
+		}
+
+		if got := syncCareerPage(t, jobs, careerPage.ID, fetchedJobs(posting("2", "Designer"))); got.Closed != 1 {
+			t.Fatalf("sync = %+v, want the job closed as a job of the career page", got)
+		}
+	})
+}
+
 func TestJobRepository_SyncCareerPage(t *testing.T) {
 	t.Parallel()
 

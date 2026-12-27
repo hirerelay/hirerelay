@@ -274,3 +274,30 @@ func TestJobs_Add(t *testing.T) {
 		}
 	})
 }
+
+func TestJobs_SaveFound(t *testing.T) {
+	t.Parallel()
+
+	jobService, _ := newService(t)
+	found := func(title string) []domain.FetchedJob {
+		job := domain.Job{
+			Source: "remotive", ExternalID: "9", URL: "https://remotive.example.com/jobs/9",
+			Title: title, Company: "Initech", Workplace: domain.WorkplaceRemote,
+		}
+
+		return []domain.FetchedJob{{Job: job, Payload: "{}"}}
+	}
+
+	if newJobs, err := jobService.SaveFound(t.Context(), found("Go Developer")); err != nil || newJobs != 1 {
+		t.Fatalf("first save: new jobs = %d, err = %v; want 1", newJobs, err)
+	}
+
+	if newJobs, err := jobService.SaveFound(t.Context(), found("Senior Go Developer")); err != nil || newJobs != 0 {
+		t.Fatalf("second save: new jobs = %d, err = %v; want 0", newJobs, err)
+	}
+
+	page, err := jobService.Matching(t.Context(), domain.JobFilter{})
+	if err != nil || len(page.Jobs) != 1 || page.Jobs[0].Title != "Senior Go Developer" {
+		t.Fatalf("jobs = %+v, err = %v; want one job with the new title", page.Jobs, err)
+	}
+}

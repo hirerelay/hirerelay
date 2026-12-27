@@ -124,6 +124,12 @@ func (s *JobService) SyncCareerPage(
 	return s.repository.SyncCareerPage(ctx, careerPageID, fetched)
 }
 
+// SaveFound saves the jobs that an aggregator found and returns the number of new jobs. It closes no job, because an
+// aggregator shows only its newest postings.
+func (s *JobService) SaveFound(ctx context.Context, fetched []domain.FetchedJob) (int, error) {
+	return s.repository.UpsertAll(ctx, fetched)
+}
+
 func (s *JobService) Details(ctx context.Context, id int64) (JobDetails, error) {
 	job, err := s.repository.ByID(ctx, id)
 	if err != nil {

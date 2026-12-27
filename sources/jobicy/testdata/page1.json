@@ -1,0 +1,34 @@
+{
+  "apiVersion": "2.4.1",
+  "friendlyNotice": "Name the source and keep the links to the jobs.",
+  "jobCount": 2,
+  "nextCursor": "next-1",
+  "hasMore": true,
+  "jobs": [
+    {
+      "id": 3000001,
+      "url": "https://jobicy.com/jobs/3000001-senior-go-developer",
+      "jobSlug": "3000001-senior-go-developer",
+      "jobTitle": "Senior Go Developer",
+      "companyName": "Acme",
+      "jobIndustry": ["Programming"],
+      "jobType": ["Full-Time"],
+      "jobGeo": "Europe",
+      "jobLevel": "Senior",
+      "jobExcerpt": "Build Go services.",
+      "jobDescription": "<p>Build <strong>Go</strong> services.</p>",
+      "pubDate": "2026-12-27T14:36:40+00:00"
+    },
+    {
+      "id": 3000002,
+      "url": "https://jobicy.com/jobs/3000002-product-manager",
+      "jobTitle": "Product Manager",
+      "companyName": "Globex &amp; Co",
+      "jobGeo": "Anywhere",
+      "jobDescription": "Own the roadmap.",
+      "pubDate": "2026-12-27T10:00:00+00:00"
+    }
+  ],
+  "statusCode": 200,
+  "success": true
+}

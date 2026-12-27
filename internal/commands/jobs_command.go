@@ -36,7 +36,7 @@ func (c *JobsCommand) Run(ctx context.Context, filter domain.JobFilter, searchNa
 
 	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
 	tableRows := &printer{out: table}
-	tableRows.printf("ID\tSTATUS\tTITLE\tCOMPANY\tLOCATION\n")
+	tableRows.printf("ID\tSTATUS\tTITLE\tCOMPANY\tSOURCE\tLOCATION\n")
 
 	for _, job := range page.Jobs {
 		title := singleLine(job.Title)
@@ -44,7 +44,8 @@ func (c *JobsCommand) Run(ctx context.Context, filter domain.JobFilter, searchNa
 			title += " (closed)"
 		}
 
-		tableRows.printf("%d\t%s\t%s\t%s\t%s\n", job.ID, job.Status, title, singleLine(job.Company), locationOf(job))
+		row := []any{job.ID, job.Status, title, singleLine(job.Company), job.Source, locationOf(job)}
+		tableRows.printf("%d\t%s\t%s\t%s\t%s\t%s\n", row...)
 	}
 
 	if tableRows.err != nil {

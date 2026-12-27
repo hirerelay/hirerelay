@@ -1,0 +1,35 @@
+{
+  "00-warning": "This is a test fixture.",
+  "0-legal-notice": "Link back to the URL found on the source and name the source.",
+  "job-count": 2,
+  "total-job-count": 2,
+  "jobs": [
+    {
+      "id": 1000001,
+      "url": "https://remotive.com/remote-jobs/software-development/senior-go-developer-1000001",
+      "title": "Senior Go Developer &amp; Mentor",
+      "company_name": "Acme",
+      "company_logo": "https://remotive.com/job/1000001/logo",
+      "category": "Software Development",
+      "tags": ["golang", "postgresql"],
+      "job_type": "full_time",
+      "publication_date": "2026-12-18T17:17:18",
+      "candidate_required_location": "Europe, UK",
+      "salary": "",
+      "description": "<p>Build <b>Go</b> services.</p><ul><li>PostgreSQL</li><li>We sponsor visas.</li></ul>"
+    },
+    {
+      "id": 1000002,
+      "url": "https://remotive.com/remote-jobs/product/product-manager-1000002",
+      "title": "Product Manager",
+      "company_name": "Globex",
+      "category": "Product",
+      "tags": [],
+      "job_type": "contract",
+      "publication_date": "not a date",
+      "candidate_required_location": "Worldwide",
+      "salary": "$100k",
+      "description": "Own the roadmap."
+    }
+  ]
+}

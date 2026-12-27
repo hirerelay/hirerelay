@@ -1,0 +1,18 @@
+{
+  "jobCount": 1,
+  "nextCursor": null,
+  "hasMore": false,
+  "jobs": [
+    {
+      "id": 3000003,
+      "url": "https://jobicy.com/jobs/3000003-data-engineer",
+      "jobTitle": "Data Engineer",
+      "companyName": "Initech",
+      "jobGeo": "USA",
+      "jobDescription": "Move data.",
+      "pubDate": "2026-12-26T09:00:00+00:00"
+    }
+  ],
+  "statusCode": 200,
+  "success": true
+}

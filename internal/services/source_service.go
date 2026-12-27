@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
@@ -23,8 +24,17 @@ type SourceService struct {
 	registry sourceRegistry
 }
 
-func NewSourceService(jobSources ...jobSource) *SourceService {
-	return &SourceService{registry: jobSources}
+func NewSourceService(careerPageSources ...careerPageSource) *SourceService {
+	return &SourceService{registry: sourceRegistry{careerPageSources: careerPageSources}}
+}
+
+// WithAggregators gives a copy of the service that also reads the aggregators, after the aggregators that it reads
+// already.
+func (s *SourceService) WithAggregators(aggregators ...aggregatorSource) *SourceService {
+	registry := s.registry
+	registry.aggregators = append(slices.Clone(registry.aggregators), aggregators...)
+
+	return &SourceService{registry: registry}
 }
 
 // CareerPage finds the career page of the address and asks its source if the page exists. The address is the URL of
@@ -45,7 +55,7 @@ func (s *SourceService) CareerPage(ctx context.Context, address string) (domain.
 
 // Postings reads the postings of the career page and gives them as jobs of the career page.
 func (s *SourceService) Postings(ctx context.Context, careerPage domain.CareerPage) ([]domain.FetchedJob, error) {
-	source, ok := s.registry.named(careerPage.Source)
+	source, ok := s.registry.careerPageSource(careerPage.Source)
 	if !ok {
 		return nil, fmt.Errorf("this version of hirerelay cannot read %s career pages", careerPage.Source)
 	}
@@ -89,15 +99,51 @@ func (s *SourceService) Posting(ctx context.Context, address, company string) (d
 	return domain.FetchedJob{Job: job, Payload: string(posting.Payload)}, true, nil
 }
 
-func (s *SourceService) parseAddress(address string) (jobSource, string, error) {
+// Aggregators gives the aggregators that this hirerelay reads, in their order.
+func (s *SourceService) Aggregators() []domain.Aggregator {
+	aggregators := make([]domain.Aggregator, len(s.registry.aggregators))
+	for i, source := range s.registry.aggregators {
+		info := source.Info()
+		aggregators[i] = domain.Aggregator{Name: info.Name, MinInterval: info.MinInterval}
+	}
+
+	return aggregators
+}
+
+// AggregatorPostings reads the postings that the aggregator gives for the queries and gives them as jobs without a
+// career page.
+func (s *SourceService) AggregatorPostings(
+	ctx context.Context, name string, queries []string,
+) ([]domain.FetchedJob, error) {
+	source, ok := s.registry.aggregator(name)
+	if !ok {
+		return nil, fmt.Errorf("this version of hirerelay cannot read the aggregator %s", name)
+	}
+
+	postings, err := source.Postings(ctx, queries)
+	if err != nil {
+		return nil, err
+	}
+
+	fetched := make([]domain.FetchedJob, len(postings))
+	for i, posting := range postings {
+		job := jobFrom(posting)
+		job.Source = name
+		fetched[i] = domain.FetchedJob{Job: job, Payload: string(posting.Payload)}
+	}
+
+	return fetched, nil
+}
+
+func (s *SourceService) parseAddress(address string) (careerPageSource, string, error) {
 	address = strings.TrimSpace(address)
 
 	if name, slug, ok := strings.Cut(address, ":"); ok && !strings.HasPrefix(slug, "//") {
-		if source, ok := s.registry.named(strings.ToLower(name)); ok {
+		if source, ok := s.registry.careerPageSource(strings.ToLower(name)); ok {
 			return source, slug, nil
 		}
 
-		return nil, "", unknownCareerPageError(address, s.registry.names())
+		return nil, "", unknownCareerPageError(address, s.registry.careerPageSourceNames())
 	}
 
 	if !strings.Contains(address, "://") {
@@ -106,14 +152,14 @@ func (s *SourceService) parseAddress(address string) (jobSource, string, error) 
 
 	u, err := url.Parse(address)
 	if err != nil {
-		return nil, "", unknownCareerPageError(address, s.registry.names())
+		return nil, "", unknownCareerPageError(address, s.registry.careerPageSourceNames())
 	}
 
 	if source, slug, ok := s.registry.forCareerPageURL(u); ok {
 		return source, slug, nil
 	}
 
-	return nil, "", unknownCareerPageError(address, s.registry.names())
+	return nil, "", unknownCareerPageError(address, s.registry.careerPageSourceNames())
 }
 
 func unknownCareerPageError(address string, sourceNames []string) error {

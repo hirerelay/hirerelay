@@ -27,16 +27,16 @@ func NewCareerPage(source, slug, company string) CareerPage {
 }
 
 // String gives the career page as the user writes it: "greenhouse:acme".
-func (b CareerPage) String() string {
-	return b.Source + ":" + b.Slug
+func (p CareerPage) String() string {
+	return p.Source + ":" + p.Slug
 }
 
-// WithCareerPage gives the job as a job of career page b: the source of the career page, and the company of the career
+// WithCareerPage gives the job as a job of career page p: the source of the career page, and the company of the career
 // page if the job has none.
-func (j Job) WithCareerPage(b CareerPage) Job {
-	j.Source = b.Source
+func (j Job) WithCareerPage(p CareerPage) Job {
+	j.Source = p.Source
 	if j.Company == "" {
-		j.Company = b.Company
+		j.Company = p.Company
 	}
 
 	return j

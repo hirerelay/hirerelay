@@ -1,0 +1,32 @@
+[
+  {
+    "last_updated": 1798329609,
+    "legal": "Link back to the URL on the source and name the source."
+  },
+  {
+    "slug": "remote-senior-go-developer-acme-2000001",
+    "id": "2000001",
+    "epoch": 1798249221,
+    "date": "2026-12-26T01:40:21+00:00",
+    "company": "Acme",
+    "company_logo": "",
+    "position": "Senior Go Developer",
+    "tags": ["golang", "backend"],
+    "description": "<p>Build Go services.</p>",
+    "location": "Europe",
+    "salary_min": 0,
+    "salary_max": 0,
+    "apply_url": "https://remoteOK.com/remote-jobs/remote-senior-go-developer-acme-2000001",
+    "url": "https://remoteOK.com/remote-jobs/remote-senior-go-developer-acme-2000001"
+  },
+  {
+    "slug": "remote-designer-globex-2000002",
+    "id": 2000002,
+    "date": "",
+    "company": "Globex",
+    "position": "Designer",
+    "description": "Draw things.",
+    "location": "",
+    "url": "https://remoteOK.com/remote-jobs/remote-designer-globex-2000002"
+  }
+]

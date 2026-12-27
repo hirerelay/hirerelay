@@ -53,8 +53,15 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
 	sourceService := services.NewSourceService()
 	savedSearchUseCase := usecases.NewSavedSearchUseCase(savedSearchService, jobService)
+	aggregatorService := services.NewAggregatorService(repositories.NewAggregatorRepository(database))
 	searchUseCase := usecases.NewSearchUseCase(
-		watchlistService, sourceService, jobService, savedSearchService, usecases.DefaultFetchPolicy(), logger,
+		watchlistService,
+		aggregatorService,
+		sourceService,
+		jobService,
+		savedSearchService,
+		usecases.DefaultFetchPolicy(),
+		logger,
 	)
 	registry := tools.New(
 		jobService,
