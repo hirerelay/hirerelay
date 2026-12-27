@@ -134,8 +134,9 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				},
 			},
 			{
-				Name:   "search",
-				Usage:  "read the career page of every company on the watchlist and save the new jobs",
+				Name: "search",
+				Usage: "read the career pages on the watchlist and the job aggregators, and save the new jobs; " +
+					"the aggregators need a saved search",
 				Before: openDatabase,
 				Action: func(ctx context.Context, _ *cli.Command) error {
 					return rp.SearchCommand().Run(ctx)
