@@ -135,7 +135,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			},
 			{
 				Name:   "search",
-				Usage:  "read the job board of every company on the watchlist and save the new jobs",
+				Usage:  "read the career page of every company on the watchlist and save the new jobs",
 				Before: openDatabase,
 				Action: func(ctx context.Context, _ *cli.Command) error {
 					return rp.SearchCommand().Run(ctx)
@@ -143,7 +143,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			},
 			{
 				Name:   "watch",
-				Usage:  "show the watchlist: the companies whose job boards the search reads",
+				Usage:  "show the watchlist: the companies whose career pages the search reads",
 				Before: openDatabase,
 				Action: func(ctx context.Context, _ *cli.Command) error {
 					return rp.WatchlistCommand().Run(ctx)
@@ -151,7 +151,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				Commands: []*cli.Command{
 					{
 						Name: "add",
-						Usage: "add job boards of Greenhouse, Lever or Ashby by URL " +
+						Usage: "add career pages on Greenhouse, Lever or Ashby by URL " +
 							"or as source:slug, such as greenhouse:acme or lever:acme",
 						Arguments: []cli.Argument{&cli.StringArgs{Name: "address", UsageText: "<address>...", Max: -1}},
 						Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -160,7 +160,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 					},
 					{
 						Name:      "remove",
-						Usage:     "remove a board from the watchlist; its saved jobs stay",
+						Usage:     "remove a career page from the watchlist; its saved jobs stay",
 						Arguments: []cli.Argument{&cli.IntArg{Name: "id", UsageText: "<id>"}},
 						Action: func(ctx context.Context, cmd *cli.Command) error {
 							return rp.UnwatchCommand().Run(ctx, int64(cmd.IntArg("id")))
@@ -215,7 +215,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				Name:  "add",
 				Usage: "add a job by hand: a link to a posting, or its title and text",
 				Description: "If the URL is a job on Greenhouse, Lever or Ashby, hirerelay reads the posting " +
-					"from the job board. For any other site, give --title and the text of the posting.",
+					"from the career page. For any other site, give --title and the text of the posting.",
 				Arguments: []cli.Argument{&cli.StringArg{Name: "url", UsageText: "[url]"}},
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "title", Usage: "the job title"},

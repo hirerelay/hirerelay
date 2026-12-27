@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package services contains the rules of each area of hirerelay, such as jobs, boards and saved searches. A service
-// uses the repository of its area and outside clients, such as job sources. Package usecases combines the services.
+// Package services contains the rules of each area of hirerelay, such as jobs, career pages and saved searches. A
+// service uses the repository of its area and outside clients, such as job sources. Package usecases combines the
+// services.
 package services
 
 import (
@@ -26,7 +27,7 @@ type jobRepository interface {
 	Add(ctx context.Context, job domain.Job, payload string) (int64, bool, error)
 	Matching(ctx context.Context, filter domain.JobFilter) ([]domain.Job, error)
 	CountMatching(ctx context.Context, filter domain.JobFilter) (int, error)
-	SyncBoard(ctx context.Context, boardID int64, fetched []domain.FetchedJob) (domain.BoardSync, error)
+	SyncCareerPage(ctx context.Context, careerPageID int64, fetched []domain.FetchedJob) (domain.CareerPageSync, error)
 	ByID(ctx context.Context, id int64) (domain.Job, error)
 	Notes(ctx context.Context, jobID int64) ([]domain.Note, error)
 	StatusChanges(ctx context.Context, jobID int64) ([]domain.StatusChange, error)
@@ -129,12 +130,12 @@ func (s *JobService) SearchSummaries(
 	return summaries, nil
 }
 
-// SyncBoard saves the jobs of one complete fetch of a board, then closes the open jobs of the board that the fetch did
-// not have.
-func (s *JobService) SyncBoard(
-	ctx context.Context, boardID int64, fetched []domain.FetchedJob,
-) (domain.BoardSync, error) {
-	return s.repository.SyncBoard(ctx, boardID, fetched)
+// SyncCareerPage saves the jobs of one complete fetch of a career page, then closes the open jobs of the career page
+// that the fetch did not have.
+func (s *JobService) SyncCareerPage(
+	ctx context.Context, careerPageID int64, fetched []domain.FetchedJob,
+) (domain.CareerPageSync, error) {
+	return s.repository.SyncCareerPage(ctx, careerPageID, fetched)
 }
 
 func (s *JobService) Details(ctx context.Context, id int64) (JobDetails, error) {
@@ -180,9 +181,10 @@ func (s *JobService) Update(ctx context.Context, id int64, update domain.JobUpda
 	return s.Details(ctx, id)
 }
 
-// Add saves a job that the user gives by hand. If the URL is a posting on a board that a source reads, Add takes the
-// posting from the source and uses the fields of manual only if the board no longer has the posting. A job that is
-// there already does not change. Add makes one request and does not retry, because the user waits for the result.
+// Add saves a job that the user gives by hand. If the URL is a posting on a career page that a source reads, Add takes
+// the posting from the source and uses the fields of manual only if the career page no longer has the posting. A job
+// that is there already does not change. Add makes one request and does not retry, because the user waits for the
+// result.
 func (s *JobService) Add(ctx context.Context, manual domain.ManualJob) (AddedJob, error) {
 	if manual.Workplace != "" {
 		workplace, err := domain.ParseWorkplace(string(manual.Workplace))
@@ -224,7 +226,7 @@ func (s *JobService) Add(ctx context.Context, manual domain.ManualJob) (AddedJob
 }
 
 // postingByURL asks the source of the URL for the posting. It returns false if no source reads the URL. A posting
-// without a company gets the company of manual or else the board slug.
+// without a company gets the company of manual or else the career page slug.
 func (s *JobService) postingByURL(ctx context.Context, manual domain.ManualJob) (domain.FetchedJob, bool, error) {
 	if strings.TrimSpace(manual.URL) == "" {
 		return domain.FetchedJob{}, false, nil

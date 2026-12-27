@@ -27,7 +27,7 @@ import (
 	"github.com/hirerelay/hirerelay/sources/lever"
 )
 
-// requestTimeout limits one HTTP request with its response body. The largest job boards send about 6 MB.
+// requestTimeout limits one HTTP request with its response body. The largest career pages send about 6 MB.
 const requestTimeout = time.Minute
 
 // ResourceProvider makes the parts of one run when a command asks for them. The repositories, the services and the
@@ -47,7 +47,7 @@ type ResourceProvider struct {
 	ashbySource      *ashby.Source
 
 	jobRepository         *repositories.JobRepository
-	boardRepository       *repositories.BoardRepository
+	careerPageRepository  *repositories.CareerPageRepository
 	savedSearchRepository *repositories.SavedSearchRepository
 	jobService            *services.JobService
 	watchlistService      *services.WatchlistService
@@ -144,18 +144,18 @@ func (rp *ResourceProvider) AshbySource() *ashby.Source {
 	return rp.ashbySource
 }
 
-func (rp *ResourceProvider) BoardRepository() *repositories.BoardRepository {
-	if rp.boardRepository == nil {
-		rp.boardRepository = repositories.NewBoardRepository(rp.database)
+func (rp *ResourceProvider) CareerPageRepository() *repositories.CareerPageRepository {
+	if rp.careerPageRepository == nil {
+		rp.careerPageRepository = repositories.NewCareerPageRepository(rp.database)
 	}
 
-	return rp.boardRepository
+	return rp.careerPageRepository
 }
 
 func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
 	if rp.watchlistService == nil {
 		rp.watchlistService = services.NewWatchlistService(
-			rp.BoardRepository(),
+			rp.CareerPageRepository(),
 			rp.GreenhouseSource(),
 			rp.LeverSource(),
 			rp.LeverEUSource(),

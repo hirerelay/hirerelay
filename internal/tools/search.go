@@ -9,13 +9,13 @@ import (
 	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
-type boardSearch struct {
-	Board   string `json:"board" jsonschema:"the source and the slug of the board, such as greenhouse:acme"`
-	Company string `json:"company"`
-	Found   int    `json:"found" jsonschema:"the number of open postings on the board"`
-	New     int    `json:"new" jsonschema:"the number of postings that hirerelay did not have before"`
-	Closed  int    `json:"closed" jsonschema:"the number of saved jobs that are no longer on the board"`
-	Error   string `json:"error,omitempty" jsonschema:"why the search could not read the board"`
+type careerPageSearch struct {
+	CareerPage string `json:"career_page" jsonschema:"the source and the slug, such as greenhouse:acme"`
+	Company    string `json:"company"`
+	Found      int    `json:"found" jsonschema:"the number of open postings on the career page"`
+	New        int    `json:"new" jsonschema:"the number of postings that hirerelay did not have before"`
+	Closed     int    `json:"closed" jsonschema:"the number of saved jobs that are no longer on the career page"`
+	Error      string `json:"error,omitempty" jsonschema:"why the search could not read the career page"`
 }
 
 type searchNewJobs struct {
@@ -24,12 +24,12 @@ type searchNewJobs struct {
 }
 
 type searchJobsOutput struct {
-	Boards   []boardSearch   `json:"boards"`
-	Found    int             `json:"found"`
-	New      int             `json:"new"`
-	Closed   int             `json:"closed"`
-	Failed   int             `json:"failed" jsonschema:"the number of boards that the search could not read"`
-	Searches []searchNewJobs `json:"searches" jsonschema:"the saved searches"`
+	CareerPages []careerPageSearch `json:"career_pages"`
+	Found       int                `json:"found"`
+	New         int                `json:"new"`
+	Closed      int                `json:"closed"`
+	Failed      int                `json:"failed" jsonschema:"the number of career pages that failed"`
+	Searches    []searchNewJobs    `json:"searches" jsonschema:"the saved searches"`
 }
 
 func searchJobsTool(searchUseCase SearchUseCase) Tool {
@@ -45,11 +45,11 @@ func searchJobsTool(searchUseCase SearchUseCase) Tool {
 	return mustNewTool(Tool{
 		Name:  "search_jobs",
 		Title: "Search for new jobs",
-		Description: "Read the job board of every company on the watchlist and save the postings as jobs. New " +
-			"postings get the status new; saved jobs that left their board are marked closed. A board that fails " +
-			"does not stop the others. The result also counts the new jobs of each saved search. Then use " +
-			"list_jobs with the status new, and with search set to a saved search if there is one, to read the " +
-			"new jobs. If the watchlist is empty, add companies with watch_company first.",
+		Description: "Read the career page of every company on the watchlist and save the postings as jobs. " +
+			"New postings get the status new; saved jobs that left their career page are marked closed. " +
+			"A career page that fails does not stop the others. The result also counts the new jobs of each " +
+			"saved search. Then use list_jobs with the status new, and with search set to a saved search if " +
+			"there is one, to read the new jobs. If the watchlist is empty, add companies with watch_company first.",
 		SideEffect: SideEffectLocal,
 		OpenWorld:  true,
 	}, searchJobs)
@@ -59,25 +59,25 @@ func searchOutputOf(report usecases.SearchReport) searchJobsOutput {
 	total := report.Total()
 
 	output := searchJobsOutput{
-		Boards:   make([]boardSearch, len(report.Boards)),
-		Found:    total.Found,
-		New:      total.New,
-		Closed:   total.Closed,
-		Failed:   report.Failed(),
-		Searches: searchNewJobsOf(report.Searches),
+		CareerPages: make([]careerPageSearch, len(report.CareerPages)),
+		Found:       total.Found,
+		New:         total.New,
+		Closed:      total.Closed,
+		Failed:      report.Failed(),
+		Searches:    searchNewJobsOf(report.Searches),
 	}
 
-	for i, result := range report.Boards {
-		output.Boards[i] = boardSearch{
-			Board:   result.Board.String(),
-			Company: result.Board.Company,
-			Found:   result.Sync.Found,
-			New:     result.Sync.New,
-			Closed:  result.Sync.Closed,
+	for i, result := range report.CareerPages {
+		output.CareerPages[i] = careerPageSearch{
+			CareerPage: result.CareerPage.String(),
+			Company:    result.CareerPage.Company,
+			Found:      result.Sync.Found,
+			New:        result.Sync.New,
+			Closed:     result.Sync.Closed,
 		}
 
 		if result.Err != nil {
-			output.Boards[i].Error = result.Err.Error()
+			output.CareerPages[i].Error = result.Err.Error()
 		}
 	}
 

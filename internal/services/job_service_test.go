@@ -30,7 +30,7 @@ func addJobs(t *testing.T, repository *repositories.JobRepository, count int) []
 		job := domain.Job{
 			Source:     "greenhouse",
 			ExternalID: fmt.Sprint(i),
-			URL:        fmt.Sprintf("https://boards.example.com/acme/jobs/%d", i),
+			URL:        fmt.Sprintf("https://careers.example.com/acme/jobs/%d", i),
 			Title:      fmt.Sprintf("Go Developer %d", i),
 			Company:    "Acme",
 			Workplace:  domain.WorkplaceRemote,

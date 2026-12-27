@@ -77,7 +77,7 @@ func printDetails(p *printer, details services.JobDetails) {
 	}
 
 	if job.Closed() {
-		p.printf("Closed:    %s, the posting is no longer on its job board\n", formatTime(job.ClosedAt))
+		p.printf("Closed:    %s, the posting is no longer on its career page\n", formatTime(job.ClosedAt))
 	}
 
 	if len(details.Notes) > 0 {

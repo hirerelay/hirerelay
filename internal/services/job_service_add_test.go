@@ -20,7 +20,7 @@ func newServiceWithSource(t *testing.T) (*services.JobService, *repositories.Job
 	database := testsupport.OpenDatabase(t)
 	repository := repositories.NewJobRepository(database)
 	source := testsupport.NewFakeSource()
-	source.AddBoard("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
+	source.AddCareerPage("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
 
 	return services.NewJobService(repository, source), repository, source
 }
@@ -39,9 +39,9 @@ func addJob(t *testing.T, jobService *services.JobService, manual domain.ManualJ
 func TestJobService_Add(t *testing.T) {
 	t.Parallel()
 
-	postingURL := "https://boards.example.com/acme/jobs/7"
+	postingURL := "https://careers.example.com/acme/jobs/7"
 
-	t.Run("a link to a posting of a supported board takes the posting from the board", func(t *testing.T) {
+	t.Run("a link to a posting of a supported career page takes the posting from the career page", func(t *testing.T) {
 		t.Parallel()
 
 		jobService, _, _ := newServiceWithSource(t)
@@ -122,22 +122,25 @@ func TestJobService_Add(t *testing.T) {
 		}
 	})
 
-	t.Run("a posting that the board no longer has is saved by hand if the user gives a title", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"a posting that the career page no longer has is saved by hand if the user gives a title",
+		func(t *testing.T) {
+			t.Parallel()
 
-		jobService, _, _ := newServiceWithSource(t)
-		gone := "https://boards.example.com/acme/jobs/8"
+			jobService, _, _ := newServiceWithSource(t)
+			gone := "https://careers.example.com/acme/jobs/8"
 
-		added := addJob(t, jobService, domain.ManualJob{URL: gone, Title: "Go Developer"})
-		if added.Job.Source != domain.ManualSource || added.Job.URL != gone {
-			t.Fatalf("added = %+v", added)
-		}
+			added := addJob(t, jobService, domain.ManualJob{URL: gone, Title: "Go Developer"})
+			if added.Job.Source != domain.ManualSource || added.Job.URL != gone {
+				t.Fatalf("added = %+v", added)
+			}
 
-		_, err := jobService.Add(t.Context(), domain.ManualJob{URL: gone})
-		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), "give its title") {
-			t.Fatalf("err = %v, want ErrNotFound with a hint to give the title", err)
-		}
-	})
+			_, err := jobService.Add(t.Context(), domain.ManualJob{URL: gone})
+			if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), "give its title") {
+				t.Fatalf("err = %v, want ErrNotFound with a hint to give the title", err)
+			}
+		},
+	)
 
 	t.Run("a network error is returned and nothing is saved", func(t *testing.T) {
 		t.Parallel()

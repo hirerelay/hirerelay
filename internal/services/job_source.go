@@ -10,13 +10,13 @@ import (
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-// jobSource is a job board system that hirerelay reads, such as Greenhouse: the boards of the companies and their
-// postings.
+// jobSource is a career page system that hirerelay reads, such as Greenhouse: the career pages of the companies and
+// their postings.
 type jobSource interface {
 	Info() sources.Info
 	SlugFromURL(u *url.URL) (string, bool)
 	PostingIDFromURL(u *url.URL) (slug, id string, ok bool)
-	Board(ctx context.Context, slug string) (sources.Board, error)
+	CareerPage(ctx context.Context, slug string) (sources.CareerPage, error)
 	Postings(ctx context.Context, slug string) ([]sources.Posting, error)
 	Posting(ctx context.Context, slug, id string) (sources.Posting, error)
 }

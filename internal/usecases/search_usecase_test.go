@@ -42,7 +42,7 @@ func newSearchFixture(t *testing.T) searchFixture {
 	source := testsupport.NewFakeSource()
 	jobRepository := repositories.NewJobRepository(database)
 	jobService := services.NewJobService(jobRepository)
-	watchlistService := services.NewWatchlistService(repositories.NewBoardRepository(database), source)
+	watchlistService := services.NewWatchlistService(repositories.NewCareerPageRepository(database), source)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
 	logger := slog.New(slog.DiscardHandler)
 
@@ -56,17 +56,17 @@ func newSearchFixture(t *testing.T) searchFixture {
 	}
 }
 
-func (f searchFixture) watch(t *testing.T, slug, company string, postings ...sources.Posting) domain.Board {
+func (f searchFixture) watch(t *testing.T, slug, company string, postings ...sources.Posting) domain.CareerPage {
 	t.Helper()
 
-	f.source.AddBoard(slug, company, postings...)
+	f.source.AddCareerPage(slug, company, postings...)
 
-	board, err := f.watchlistService.Add(t.Context(), "fake:"+slug)
+	careerPage, err := f.watchlistService.Add(t.Context(), "fake:"+slug)
 	if err != nil {
 		t.Fatalf("watch %s: %v", slug, err)
 	}
 
-	return board
+	return careerPage
 }
 
 func (f searchFixture) run(t *testing.T) usecases.SearchReport {
@@ -99,12 +99,12 @@ func TestSearchUseCase_Run(t *testing.T) {
 	t.Run("an empty watchlist gives an empty report", func(t *testing.T) {
 		t.Parallel()
 
-		if report := newSearchFixture(t).run(t); len(report.Boards) != 0 {
+		if report := newSearchFixture(t).run(t); len(report.CareerPages) != 0 {
 			t.Fatalf("report = %+v", report)
 		}
 	})
 
-	t.Run("saves the postings of every board as jobs", func(t *testing.T) {
+	t.Run("saves the postings of every career page as jobs", func(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
@@ -118,7 +118,7 @@ func TestSearchUseCase_Run(t *testing.T) {
 		f.watch(t, "zeta", "Zeta", testsupport.FakePosting("3", "Tester"))
 
 		report := f.run(t)
-		if got, want := report.Total(), (domain.BoardSync{Found: 3, New: 3}); got != want || report.Failed() != 0 {
+		if got, want := report.Total(), (domain.CareerPageSync{Found: 3, New: 3}); got != want || report.Failed() != 0 {
 			t.Fatalf("total = %+v, failed = %d; want %+v and none failed", got, report.Failed(), want)
 		}
 
@@ -136,7 +136,7 @@ func TestSearchUseCase_Run(t *testing.T) {
 		}
 	})
 
-	t.Run("a posting without a company gets the company of the board", func(t *testing.T) {
+	t.Run("a posting without a company gets the company of the career page", func(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
@@ -155,7 +155,7 @@ func TestSearchUseCase_Run(t *testing.T) {
 		}
 	})
 
-	t.Run("a failed board does not stop the others and closes none of its jobs", func(t *testing.T) {
+	t.Run("a failed career page does not stop the others and closes none of its jobs", func(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
@@ -164,7 +164,7 @@ func TestSearchUseCase_Run(t *testing.T) {
 		f.run(t)
 
 		f.source.Fail("acme", errors.New("connection reset"))
-		f.source.AddBoard(
+		f.source.AddCareerPage(
 			"zeta",
 			"Zeta",
 			testsupport.FakePosting("2", "Tester"),
@@ -172,13 +172,13 @@ func TestSearchUseCase_Run(t *testing.T) {
 		)
 
 		report := f.run(t)
-		if report.Failed() != 1 || report.Total() != (domain.BoardSync{Found: 2, New: 1}) {
+		if report.Failed() != 1 || report.Total() != (domain.CareerPageSync{Found: 2, New: 1}) {
 			t.Fatalf("report = %+v", report)
 		}
 
-		for _, result := range report.Boards {
+		for _, result := range report.CareerPages {
 			hasFetchError := result.Err != nil && strings.Contains(result.Err.Error(), "connection reset")
-			if result.Board.Slug == "acme" && !hasFetchError {
+			if result.CareerPage.Slug == "acme" && !hasFetchError {
 				t.Errorf("acme result = %+v, want the fetch error", result)
 			}
 		}
@@ -189,17 +189,18 @@ func TestSearchUseCase_Run(t *testing.T) {
 			}
 		}
 
-		boards, err := f.watchlistService.Boards(t.Context())
+		careerPages, err := f.watchlistService.CareerPages(t.Context())
 		if err != nil {
-			t.Fatalf("boards: %v", err)
+			t.Fatalf("career pages: %v", err)
 		}
 
-		if boards[0].FetchError != "connection reset" || boards[1].FetchError != "" || boards[1].FetchedAt.IsZero() {
-			t.Fatalf("boards = %+v, want the error on acme only", boards)
+		if careerPages[0].FetchError != "connection reset" || careerPages[1].FetchError != "" ||
+			careerPages[1].FetchedAt.IsZero() {
+			t.Fatalf("career pages = %+v, want the error on acme only", careerPages)
 		}
 	})
 
-	t.Run("the report counts the new jobs of each saved search after the boards", func(t *testing.T) {
+	t.Run("the report counts the new jobs of each saved search after the career pages", func(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
@@ -222,7 +223,7 @@ func TestSearchUseCase_Run(t *testing.T) {
 		}
 	})
 
-	t.Run("a job that left its board is closed", func(t *testing.T) {
+	t.Run("a job that left its career page is closed", func(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
@@ -235,9 +236,9 @@ func TestSearchUseCase_Run(t *testing.T) {
 		)
 		f.run(t)
 
-		f.source.AddBoard("acme", "Acme", testsupport.FakePosting("2", "Designer"))
+		f.source.AddCareerPage("acme", "Acme", testsupport.FakePosting("2", "Designer"))
 
-		if total := f.run(t).Total(); total != (domain.BoardSync{Found: 1, Closed: 1}) {
+		if total := f.run(t).Total(); total != (domain.CareerPageSync{Found: 1, Closed: 1}) {
 			t.Fatalf("total = %+v", total)
 		}
 	})
@@ -256,7 +257,7 @@ func TestSearchUseCase_Retries(t *testing.T) {
 		wantOK    bool
 	}{
 		{
-			name:      "a server error is retried until the board answers",
+			name:      "a server error is retried until the career page answers",
 			err:       &sources.StatusError{Status: http.StatusServiceUnavailable},
 			failures:  1,
 			wantCalls: 2,
@@ -277,7 +278,7 @@ func TestSearchUseCase_Retries(t *testing.T) {
 			wantOK:    true,
 		},
 		{
-			name:      "a board that keeps failing stops after the last attempt",
+			name:      "a career page that keeps failing stops after the last attempt",
 			err:       &sources.StatusError{Status: http.StatusBadGateway},
 			failures:  -1,
 			wantCalls: 3,
@@ -289,7 +290,7 @@ func TestSearchUseCase_Retries(t *testing.T) {
 			wantCalls: 1,
 		},
 		{
-			name:      "a missing board is not retried",
+			name:      "a missing career page is not retried",
 			err:       sources.ErrNotFound,
 			failures:  -1,
 			wantCalls: 1,
@@ -323,11 +324,11 @@ func TestSearchUseCase_Retries(t *testing.T) {
 			}
 
 			if ok := report.Failed() == 0; ok != tt.wantOK {
-				t.Errorf("board ok = %t, want %t; report = %+v", ok, tt.wantOK, report)
+				t.Errorf("career page ok = %t, want %t; report = %+v", ok, tt.wantOK, report)
 			}
 
-			if !tt.wantOK && !errors.Is(report.Boards[0].Err, tt.err) {
-				t.Errorf("board error = %v, want the error of the source %v", report.Boards[0].Err, tt.err)
+			if !tt.wantOK && !errors.Is(report.CareerPages[0].Err, tt.err) {
+				t.Errorf("career page error = %v, want the error of the source %v", report.CareerPages[0].Err, tt.err)
 			}
 		})
 	}

@@ -28,7 +28,7 @@ func (f failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func newSource(t *testing.T) *ashby.Source {
 	t.Helper()
 
-	board, err := os.ReadFile("testdata/board.json")
+	careerPage, err := os.ReadFile("testdata/board.json")
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
@@ -39,7 +39,7 @@ func newSource(t *testing.T) *ashby.Source {
 			t.Errorf("User-Agent = %q, want %q", r.UserAgent(), testUserAgent)
 		}
 
-		_, _ = w.Write(board)
+		_, _ = w.Write(careerPage)
 	})
 	mux.HandleFunc("GET /empty", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"apiVersion": "1", "jobs": []}`))
@@ -61,29 +61,29 @@ func TestSource_Info(t *testing.T) {
 	t.Parallel()
 
 	info := ashby.New(http.DefaultClient, ashby.BaseURL, testUserAgent).Info()
-	if info.Name != "ashby" || info.Kind != sources.KindBoard {
+	if info.Name != "ashby" || info.Kind != sources.KindCareerPage {
 		t.Fatalf("info = %+v", info)
 	}
 }
 
-func TestSource_Board(t *testing.T) {
+func TestSource_CareerPage(t *testing.T) {
 	t.Parallel()
 
-	t.Run("an existing board gives a board without a company", func(t *testing.T) {
+	t.Run("an existing career page gives a career page without a company", func(t *testing.T) {
 		t.Parallel()
 
-		board, err := newSource(t).Board(t.Context(), "acme")
-		if err != nil || board != (sources.Board{Slug: "acme"}) {
-			t.Fatalf("board = %+v, err = %v", board, err)
+		careerPage, err := newSource(t).CareerPage(t.Context(), "acme")
+		if err != nil || careerPage != (sources.CareerPage{Slug: "acme"}) {
+			t.Fatalf("career page = %+v, err = %v", careerPage, err)
 		}
 	})
 
-	t.Run("a missing board is ErrNotFound and the error names the board", func(t *testing.T) {
+	t.Run("a missing career page is ErrNotFound and the error names the career page", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := newSource(t).Board(t.Context(), "nobody")
-		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), `ashby board "nobody"`) {
-			t.Fatalf("err = %v, want ErrNotFound for the board", err)
+		_, err := newSource(t).CareerPage(t.Context(), "nobody")
+		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), `ashby career page "nobody"`) {
+			t.Fatalf("err = %v, want ErrNotFound for the career page", err)
 		}
 	})
 
@@ -92,7 +92,7 @@ func TestSource_Board(t *testing.T) {
 
 		source := ashby.New(&http.Client{Transport: failingTransport{t}}, ashby.BaseURL, testUserAgent)
 		for _, slug := range []string{"", "acme corp", "../acme", "acme?x=1", ".acme"} {
-			if _, err := source.Board(t.Context(), slug); err == nil {
+			if _, err := source.CareerPage(t.Context(), slug); err == nil {
 				t.Errorf("slug %q was accepted", slug)
 			}
 		}
@@ -156,7 +156,7 @@ func TestSource_Postings(t *testing.T) {
 		}
 	})
 
-	t.Run("a board without jobs gives no postings and no error", func(t *testing.T) {
+	t.Run("a career page without jobs gives no postings and no error", func(t *testing.T) {
 		t.Parallel()
 
 		postings, err := newSource(t).Postings(t.Context(), "empty")
@@ -165,7 +165,7 @@ func TestSource_Postings(t *testing.T) {
 		}
 	})
 
-	t.Run("a response without the jobs list is an error, not an empty board", func(t *testing.T) {
+	t.Run("a response without the jobs list is an error, not an empty career page", func(t *testing.T) {
 		t.Parallel()
 
 		if _, err := newSource(t).Postings(t.Context(), "nojobs"); err == nil {
@@ -208,7 +208,7 @@ func TestSource_SlugFromURL(t *testing.T) {
 func TestSource_Posting(t *testing.T) {
 	t.Parallel()
 
-	t.Run("finds a job that the board does not list, because the user has its link", func(t *testing.T) {
+	t.Run("finds a job that the career page does not list, because the user has its link", func(t *testing.T) {
 		t.Parallel()
 
 		posting, err := newSource(t).Posting(t.Context(), "acme", "0F4C2B8E-2222-4B5D-8E1F-000000000002")
@@ -217,7 +217,7 @@ func TestSource_Posting(t *testing.T) {
 		}
 	})
 
-	t.Run("a job that the board does not have is ErrNotFound", func(t *testing.T) {
+	t.Run("a job that the career page does not have is ErrNotFound", func(t *testing.T) {
 		t.Parallel()
 
 		_, err := newSource(t).Posting(t.Context(), "acme", "0f4c2b8e-2222-4b5d-8e1f-00000000ffff")

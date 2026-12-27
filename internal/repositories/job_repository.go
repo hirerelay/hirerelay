@@ -89,14 +89,14 @@ func (r *JobRepository) Add(ctx context.Context, job domain.Job, payload string)
 	return id, created, nil
 }
 
-// SyncBoard saves the jobs of one complete fetch of a board in one transaction, as Upsert does. Then it closes the
-// open jobs of the board that the fetch did not have.
-func (r *JobRepository) SyncBoard(
-	ctx context.Context, boardID int64, fetched []domain.FetchedJob,
-) (domain.BoardSync, error) {
+// SyncCareerPage saves the jobs of one complete fetch of a career page in one transaction, as Upsert does. Then it
+// closes the open jobs of the career page that the fetch did not have.
+func (r *JobRepository) SyncCareerPage(
+	ctx context.Context, careerPageID int64, fetched []domain.FetchedJob,
+) (domain.CareerPageSync, error) {
 	const closeMissingQuery = `
 		UPDATE jobs SET closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-		WHERE board_id = ? AND closed_at IS NULL
+		WHERE career_page_id = ? AND closed_at IS NULL
 		  AND external_id NOT IN (SELECT value FROM json_each(?))
 	`
 
@@ -107,19 +107,19 @@ func (r *JobRepository) SyncBoard(
 
 	seen, err := json.Marshal(externalIDs)
 	if err != nil {
-		return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+		return domain.CareerPageSync{}, fmt.Errorf("sync career page %d: %w", careerPageID, err)
 	}
 
-	sync := domain.BoardSync{Found: len(fetched)}
-	board := sql.NullInt64{Int64: boardID, Valid: true}
+	sync := domain.CareerPageSync{Found: len(fetched)}
+	careerPage := sql.NullInt64{Int64: careerPageID, Valid: true}
 
 	saveJobs := func(ctx context.Context, tx *sql.Tx) error {
 		var err error
-		if _, sync.New, err = upsertJobs(ctx, tx, board, fetched); err != nil {
+		if _, sync.New, err = upsertJobs(ctx, tx, careerPage, fetched); err != nil {
 			return err
 		}
 
-		result, err := tx.ExecContext(ctx, closeMissingQuery, boardID, string(seen))
+		result, err := tx.ExecContext(ctx, closeMissingQuery, careerPageID, string(seen))
 		if err != nil {
 			return fmt.Errorf("close the missing jobs: %w", err)
 		}
@@ -131,23 +131,24 @@ func (r *JobRepository) SyncBoard(
 	}
 
 	if err := r.database.Write(ctx, saveJobs); err != nil {
-		return domain.BoardSync{}, fmt.Errorf("sync board %d: %w", boardID, err)
+		return domain.CareerPageSync{}, fmt.Errorf("sync career page %d: %w", careerPageID, err)
 	}
 
 	return sync, nil
 }
 
-// upsertJobs saves the jobs as Upsert does and returns their IDs and the number of new jobs. If board is not valid, a
-// job keeps the board that it has already. upsertJobs prepares its statements once, because SQLite parses the text of
-// a statement again on each call, and this parsing took more time than the writes for a board of small jobs.
+// upsertJobs saves the jobs as Upsert does and returns their IDs and the number of new jobs. If career page is not
+// valid, a job keeps the career page that it has already. upsertJobs prepares its statements once, because SQLite
+// parses the text of a statement again on each call, and this parsing took more time than the writes for a career page
+// of small jobs.
 func upsertJobs(
-	ctx context.Context, tx *sql.Tx, board sql.NullInt64, fetched []domain.FetchedJob,
+	ctx context.Context, tx *sql.Tx, careerPage sql.NullInt64, fetched []domain.FetchedJob,
 ) (ids []int64, newJobs int, err error) {
 	const (
 		isKnownQuery = `SELECT EXISTS (SELECT 1 FROM jobs WHERE source = ? AND external_id = ?)`
 		upsertQuery  = `
 			INSERT INTO jobs (source, external_id, url, title, company, location, workplace,
-			                  description, posted_at, raw_payload, board_id)
+			                  description, posted_at, raw_payload, career_page_id)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (source, external_id) DO UPDATE SET
 				url          = excluded.url,
@@ -160,7 +161,7 @@ func upsertJobs(
 				last_seen_at = excluded.last_seen_at,
 				closed_at    = NULL,
 				raw_payload  = excluded.raw_payload,
-				board_id     = coalesce(excluded.board_id, jobs.board_id)
+				career_page_id     = coalesce(excluded.career_page_id, jobs.career_page_id)
 			RETURNING id
 		`
 	)
@@ -193,7 +194,7 @@ func upsertJobs(
 
 		arguments := []any{
 			job.Source, job.ExternalID, job.URL, job.Title, job.Company, job.Location, string(job.Workplace),
-			job.Description, formatOptionalTime(job.PostedAt), fetchedJob.Payload, board,
+			job.Description, formatOptionalTime(job.PostedAt), fetchedJob.Payload, careerPage,
 		}
 
 		if err := upsert.QueryRowContext(ctx, arguments...).Scan(&ids[i]); err != nil {

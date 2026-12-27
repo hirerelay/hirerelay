@@ -47,9 +47,9 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	}
 
 	repository := repositories.NewJobRepository(database)
-	boardRepository := repositories.NewBoardRepository(database)
+	careerPageRepository := repositories.NewCareerPageRepository(database)
 	jobService := services.NewJobService(repository)
-	watchlistService := services.NewWatchlistService(boardRepository)
+	watchlistService := services.NewWatchlistService(careerPageRepository)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
 	savedSearchUseCase := usecases.NewSavedSearchUseCase(savedSearchService, jobService)
 	registry := tools.New(
@@ -99,7 +99,7 @@ func addJob(t *testing.T, repository *repositories.JobRepository, title string) 
 	id, err := repository.Upsert(t.Context(), domain.Job{
 		Source:      "greenhouse",
 		ExternalID:  title,
-		URL:         "https://boards.example.com/acme/jobs/1",
+		URL:         "https://careers.example.com/acme/jobs/1",
 		Title:       title,
 		Company:     "Acme",
 		Workplace:   domain.WorkplaceRemote,

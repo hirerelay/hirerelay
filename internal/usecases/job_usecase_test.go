@@ -53,7 +53,7 @@ func (f fixture) addJob(t *testing.T, externalID, title, location string) int64 
 	job := domain.Job{
 		Source:     "greenhouse",
 		ExternalID: externalID,
-		URL:        "https://boards.example.com/acme/jobs/" + externalID,
+		URL:        "https://careers.example.com/acme/jobs/" + externalID,
 		Title:      title,
 		Company:    "Acme",
 		Location:   location,

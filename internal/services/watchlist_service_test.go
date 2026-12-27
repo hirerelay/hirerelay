@@ -19,9 +19,12 @@ func newWatchlistService(t *testing.T) (*services.WatchlistService, *testsupport
 	t.Helper()
 
 	source := testsupport.NewFakeSource()
-	source.AddBoard("acme", "Acme")
+	source.AddCareerPage("acme", "Acme")
 
-	return services.NewWatchlistService(repositories.NewBoardRepository(testsupport.OpenDatabase(t)), source), source
+	return services.NewWatchlistService(
+		repositories.NewCareerPageRepository(testsupport.OpenDatabase(t)),
+		source,
+	), source
 }
 
 func TestWatchlistService_Add(t *testing.T) {
@@ -30,35 +33,35 @@ func TestWatchlistService_Add(t *testing.T) {
 	for _, address := range []string{
 		"fake:acme",
 		" FAKE:acme ",
-		"https://boards.example.com/acme",
-		"https://boards.example.com/acme/jobs/42",
-		"boards.example.com/acme",
+		"https://careers.example.com/acme",
+		"https://careers.example.com/acme/jobs/42",
+		"careers.example.com/acme",
 	} {
-		t.Run("adds the board from "+address, func(t *testing.T) {
+		t.Run("adds the career page from "+address, func(t *testing.T) {
 			t.Parallel()
 
 			watchlistService, _ := newWatchlistService(t)
 
-			board, err := watchlistService.Add(t.Context(), address)
+			careerPage, err := watchlistService.Add(t.Context(), address)
 			if err != nil {
 				t.Fatalf("add %q: %v", address, err)
 			}
 
-			if board.ID == 0 || board.String() != "fake:acme" || board.Company != "Acme" {
-				t.Fatalf("board = %+v", board)
+			if careerPage.ID == 0 || careerPage.String() != "fake:acme" || careerPage.Company != "Acme" {
+				t.Fatalf("career page = %+v", careerPage)
 			}
 		})
 	}
 
-	t.Run("a board without a company name gets its slug as the name", func(t *testing.T) {
+	t.Run("a career page without a company name gets its slug as the name", func(t *testing.T) {
 		t.Parallel()
 
 		watchlistService, source := newWatchlistService(t)
-		source.AddBoard("nameless", "")
+		source.AddCareerPage("nameless", "")
 
-		board, err := watchlistService.Add(t.Context(), "fake:nameless")
-		if err != nil || board.Company != "nameless" {
-			t.Fatalf("board = %+v, err = %v", board, err)
+		careerPage, err := watchlistService.Add(t.Context(), "fake:nameless")
+		if err != nil || careerPage.Company != "nameless" {
+			t.Fatalf("career page = %+v, err = %v", careerPage, err)
 		}
 	})
 
@@ -69,8 +72,8 @@ func TestWatchlistService_Add(t *testing.T) {
 
 		for _, address := range []string{"lever:acme", "https://acme.com/careers", "acme", ""} {
 			_, err := watchlistService.Add(t.Context(), address)
-			if !errors.Is(err, services.ErrUnknownBoard) {
-				t.Errorf("add %q: err = %v, want ErrUnknownBoard", address, err)
+			if !errors.Is(err, services.ErrUnknownCareerPage) {
+				t.Errorf("add %q: err = %v, want ErrUnknownCareerPage", address, err)
 				continue
 			}
 
@@ -80,7 +83,7 @@ func TestWatchlistService_Add(t *testing.T) {
 		}
 	})
 
-	t.Run("a board that the source does not have is not added", func(t *testing.T) {
+	t.Run("a career page that the source does not have is not added", func(t *testing.T) {
 		t.Parallel()
 
 		watchlistService, _ := newWatchlistService(t)
@@ -89,9 +92,9 @@ func TestWatchlistService_Add(t *testing.T) {
 			t.Fatalf("err = %v, want sources.ErrNotFound", err)
 		}
 
-		boards, err := watchlistService.Boards(t.Context())
-		if err != nil || len(boards) != 0 {
-			t.Fatalf("watchlist = %+v, err = %v; want empty", boards, err)
+		careerPages, err := watchlistService.CareerPages(t.Context())
+		if err != nil || len(careerPages) != 0 {
+			t.Fatalf("watchlist = %+v, err = %v; want empty", careerPages, err)
 		}
 	})
 }
@@ -101,16 +104,16 @@ func TestWatchlistService_Remove(t *testing.T) {
 
 	watchlistService, _ := newWatchlistService(t)
 
-	board, err := watchlistService.Add(t.Context(), "fake:acme")
+	careerPage, err := watchlistService.Add(t.Context(), "fake:acme")
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
 
-	if err := watchlistService.Remove(t.Context(), board.ID); err != nil {
+	if err := watchlistService.Remove(t.Context(), careerPage.ID); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
 
-	if err := watchlistService.Remove(t.Context(), board.ID); !errors.Is(err, repositories.ErrNotFound) {
+	if err := watchlistService.Remove(t.Context(), careerPage.ID); !errors.Is(err, repositories.ErrNotFound) {
 		t.Fatalf("second remove: err = %v, want ErrNotFound", err)
 	}
 }
@@ -118,29 +121,31 @@ func TestWatchlistService_Remove(t *testing.T) {
 func TestWatchlistService_Fetch(t *testing.T) {
 	t.Parallel()
 
-	t.Run("gives the postings as jobs of the board", func(t *testing.T) {
+	t.Run("gives the postings as jobs of the career page", func(t *testing.T) {
 		t.Parallel()
 
 		watchlistService, source := newWatchlistService(t)
 		withCompany := testsupport.FakePosting("2", "Designer")
 		withCompany.Company = "Acme Labs"
-		source.AddBoard("acme", "Acme", testsupport.FakePosting("1", "Go Developer"), withCompany)
+		source.AddCareerPage("acme", "Acme", testsupport.FakePosting("1", "Go Developer"), withCompany)
 
-		board, err := watchlistService.Add(t.Context(), "fake:acme")
+		careerPage, err := watchlistService.Add(t.Context(), "fake:acme")
 		if err != nil {
 			t.Fatalf("add: %v", err)
 		}
 
-		fetched, err := watchlistService.Fetch(t.Context(), board)
+		fetched, err := watchlistService.Fetch(t.Context(), careerPage)
 		if err != nil || len(fetched) != 2 {
 			t.Fatalf("Fetch = %+v, %v; want 2 jobs", fetched, err)
 		}
 
 		first, second := fetched[0].Job, fetched[1].Job
-		isOfBoard := first.Source == "fake" && first.Company == "Acme" && first.Workplace == domain.WorkplaceRemote &&
-			second.Company == "Acme Labs" && fetched[0].Payload == `{"id":1}`
-		if !isOfBoard {
-			t.Fatalf("fetched = %+v, want the jobs of board fake:acme", fetched)
+		isOfCareerPage := first.Source == "fake" && first.Company == "Acme" &&
+			first.Workplace == domain.WorkplaceRemote &&
+			second.Company == "Acme Labs" &&
+			fetched[0].Payload == `{"id":1}`
+		if !isOfCareerPage {
+			t.Fatalf("fetched = %+v, want the jobs of career page fake:acme", fetched)
 		}
 	})
 
@@ -149,7 +154,7 @@ func TestWatchlistService_Fetch(t *testing.T) {
 
 		watchlistService, source := newWatchlistService(t)
 
-		board, err := watchlistService.Add(t.Context(), "fake:acme")
+		careerPage, err := watchlistService.Add(t.Context(), "fake:acme")
 		if err != nil {
 			t.Fatalf("add: %v", err)
 		}
@@ -158,7 +163,7 @@ func TestWatchlistService_Fetch(t *testing.T) {
 		source.FailFor("acme", unavailable, 1)
 
 		var statusErr *sources.StatusError
-		if _, err := watchlistService.Fetch(t.Context(), board); !errors.As(err, &statusErr) {
+		if _, err := watchlistService.Fetch(t.Context(), careerPage); !errors.As(err, &statusErr) {
 			t.Fatalf("Fetch: err = %v, want the status error of the source", err)
 		}
 
@@ -167,15 +172,15 @@ func TestWatchlistService_Fetch(t *testing.T) {
 		}
 	})
 
-	t.Run("a board of an unknown source gives an error", func(t *testing.T) {
+	t.Run("a career page of an unknown source gives an error", func(t *testing.T) {
 		t.Parallel()
 
 		watchlistService, _ := newWatchlistService(t)
-		board := domain.Board{Source: "workday", Slug: "acme"}
+		careerPage := domain.CareerPage{Source: "workday", Slug: "acme"}
 
 		if _, err := watchlistService.Fetch(
 			t.Context(),
-			board,
+			careerPage,
 		); err == nil ||
 			!strings.Contains(err.Error(), "workday") {
 			t.Fatalf("Fetch: err = %v, want an error that names the source", err)

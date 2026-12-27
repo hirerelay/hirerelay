@@ -31,7 +31,7 @@ func addJob(t *testing.T, path, title string) int64 {
 	id, err := repositories.NewJobRepository(database).Upsert(t.Context(), domain.Job{
 		Source:      "greenhouse",
 		ExternalID:  title,
-		URL:         "https://boards.example.com/acme/jobs/1",
+		URL:         "https://careers.example.com/acme/jobs/1",
 		Title:       title,
 		Company:     "Acme",
 		Location:    "Limassol, Cyprus",
@@ -132,7 +132,7 @@ func TestJobCommand(t *testing.T) {
 			t.Fatalf("job: %v", err)
 		}
 
-		wants := []string{"Go Developer", "Acme", "hybrid", "https://boards.example.com", "Go and PostgreSQL."}
+		wants := []string{"Go Developer", "Acme", "hybrid", "https://careers.example.com", "Go and PostgreSQL."}
 		for _, want := range wants {
 			if !strings.Contains(out, want) {
 				t.Errorf("output lacks %q:\n%s", want, out)

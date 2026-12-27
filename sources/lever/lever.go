@@ -59,24 +59,24 @@ func New(client *http.Client, instance Instance, userAgent string) *Source {
 }
 
 func (s *Source) Info() sources.Info {
-	return sources.Info{Name: s.instance.Name, Kind: sources.KindBoard}
+	return sources.Info{Name: s.instance.Name, Kind: sources.KindCareerPage}
 }
 
-// Board asks for one posting to check that the site exists. Lever does not give the name of the company, so the board
-// has no company. Board returns sources.ErrNotFound if the instance has no site with the slug, and a
+// CareerPage asks for one posting to check that the site exists. Lever does not give the name of the company, so the
+// career page has no company. CareerPage returns sources.ErrNotFound if the instance has no site with the slug, and a
 // *sources.StatusError for another status that is not 200.
-func (s *Source) Board(ctx context.Context, slug string) (sources.Board, error) {
+func (s *Source) CareerPage(ctx context.Context, slug string) (sources.CareerPage, error) {
 	var postings []json.RawMessage
 	if err := s.get(ctx, slug, "", "&limit=1", &postings); err != nil {
-		return sources.Board{}, err
+		return sources.CareerPage{}, err
 	}
 
-	return sources.Board{Slug: slug}, nil
+	return sources.CareerPage{Slug: slug}, nil
 }
 
-// Postings returns all published postings of the site. It returns the same errors as Board. If Postings cannot read
-// one posting, it returns an error and no postings, so that the caller does not take a partial list for the complete
-// one.
+// Postings returns all published postings of the site. It returns the same errors as CareerPage. If Postings cannot
+// read one posting, it returns an error and no postings, so that the caller does not take a partial list for the
+// complete one.
 func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, error) {
 	var payloads *[]json.RawMessage
 	if err := s.get(ctx, slug, "", "", &payloads); err != nil {
@@ -84,7 +84,7 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	}
 
 	if payloads == nil {
-		return nil, s.boardError(slug, errNoPostingsList)
+		return nil, s.careerPageError(slug, errNoPostingsList)
 	}
 
 	postings := make([]sources.Posting, 0, len(*payloads))
@@ -92,7 +92,7 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	for _, payload := range *payloads {
 		posting, err := postingFrom(payload)
 		if err != nil {
-			return nil, s.boardError(slug, err)
+			return nil, s.careerPageError(slug, err)
 		}
 
 		postings = append(postings, posting)
@@ -102,17 +102,17 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 }
 
 // Posting returns one published posting of the site. It returns sources.ErrNotFound if the site does not have the
-// posting, and the same errors as Board for the site.
+// posting, and the same errors as CareerPage for the site.
 func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting, error) {
 	if !postingIDPattern.MatchString(id) {
-		return sources.Posting{}, s.boardError(slug, errInvalidPostingID)
+		return sources.Posting{}, s.careerPageError(slug, errInvalidPostingID)
 	}
 
 	var payload json.RawMessage
 
 	err := s.get(ctx, slug, "/"+id, "", &payload)
 	if errors.Is(err, sources.ErrNotFound) {
-		return sources.Posting{}, s.boardError(slug, fmt.Errorf("posting %s: %w", id, sources.ErrNotFound))
+		return sources.Posting{}, s.careerPageError(slug, fmt.Errorf("posting %s: %w", id, sources.ErrNotFound))
 	}
 
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting,
 
 	posting, err := postingFrom(payload)
 	if err != nil {
-		return sources.Posting{}, s.boardError(slug, err)
+		return sources.Posting{}, s.careerPageError(slug, err)
 	}
 
 	return posting, nil
@@ -157,19 +157,19 @@ func (s *Source) SlugFromURL(u *url.URL) (string, bool) {
 
 func (s *Source) get(ctx context.Context, slug, path, query string, target any) error {
 	if !slugPattern.MatchString(slug) {
-		return s.boardError(slug, errInvalidSlug)
+		return s.careerPageError(slug, errInvalidSlug)
 	}
 
 	address := s.instance.APIURL + "/" + slug + path + "?mode=json" + query
 	if err := httpjson.Get(ctx, s.client, address, s.userAgent, target); err != nil {
-		return s.boardError(slug, err)
+		return s.careerPageError(slug, err)
 	}
 
 	return nil
 }
 
-func (s *Source) boardError(slug string, err error) error {
-	return fmt.Errorf("%s board %q: %w", s.instance.Name, slug, err)
+func (s *Source) careerPageError(slug string, err error) error {
+	return fmt.Errorf("%s career page %q: %w", s.instance.Name, slug, err)
 }
 
 type postingPayload struct {

@@ -17,9 +17,9 @@ type JobService interface {
 }
 
 type WatchlistService interface {
-	Add(ctx context.Context, address string) (domain.Board, error)
+	Add(ctx context.Context, address string) (domain.CareerPage, error)
 	Remove(ctx context.Context, id int64) error
-	Boards(ctx context.Context) ([]domain.Board, error)
+	CareerPages(ctx context.Context) ([]domain.CareerPage, error)
 }
 
 type SearchUseCase interface {
