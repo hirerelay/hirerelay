@@ -33,6 +33,11 @@ func newSource(t *testing.T) *lever.Source {
 		t.Fatalf("read fixture: %v", err)
 	}
 
+	posting, err := os.ReadFile("testdata/posting.json")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /acme", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("mode") != "json" || r.UserAgent() != testUserAgent {
@@ -40,6 +45,13 @@ func newSource(t *testing.T) *lever.Source {
 		}
 
 		_, _ = w.Write(postings)
+	})
+	mux.HandleFunc("GET /acme/5a1c9e2e-1111-4c4a-9d6e-000000000001", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("mode") != "json" {
+			t.Errorf("posting request without mode=json: %s", r.URL)
+		}
+
+		_, _ = w.Write(posting)
 	})
 	mux.HandleFunc("GET /empty", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`[]`))
@@ -207,6 +219,71 @@ func TestSource_SlugFromURL(t *testing.T) {
 		if ok != tt.wantOK || (ok && got != tt.want) {
 			t.Errorf("%s: SlugFromURL(%s) = %q, %v; want %q, %v", tt.source.Info().Name, tt.url, got, ok, tt.want,
 				tt.wantOK)
+		}
+	}
+}
+
+func TestSource_Posting(t *testing.T) {
+	t.Parallel()
+
+	t.Run("gives one posting of the site", func(t *testing.T) {
+		t.Parallel()
+
+		posting, err := newSource(t).Posting(t.Context(), "acme", "5a1c9e2e-1111-4c4a-9d6e-000000000001")
+		if err != nil || posting.Title != "Senior Go Developer" || posting.Location != "Berlin; Munich" {
+			t.Fatalf("posting = %+v, err = %v", posting, err)
+		}
+	})
+
+	t.Run("a posting that the site does not have is ErrNotFound", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := newSource(t).Posting(t.Context(), "acme", "5a1c9e2e-1111-4c4a-9d6e-00000000ffff")
+		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), "posting 5a1c9e2e") {
+			t.Fatalf("err = %v, want ErrNotFound that names the posting", err)
+		}
+	})
+
+	t.Run("an ID with other characters is rejected without a request", func(t *testing.T) {
+		t.Parallel()
+
+		source := lever.New(&http.Client{Transport: failingTransport{t}}, lever.Global, testUserAgent)
+		if _, err := source.Posting(t.Context(), "acme", "../apply"); err == nil {
+			t.Fatal("the ID was accepted")
+		}
+	})
+}
+
+func TestSource_PostingIDFromURL(t *testing.T) {
+	t.Parallel()
+
+	global := lever.New(http.DefaultClient, lever.Global, testUserAgent)
+	eu := lever.New(http.DefaultClient, lever.EU, testUserAgent)
+	id := "5a1c9e2e-1111-4c4a-9d6e-000000000001"
+
+	tests := []struct {
+		source *lever.Source
+		url    string
+		wantOK bool
+	}{
+		{global, "https://jobs.lever.co/acme/" + id, true},
+		{global, "https://jobs.lever.co/acme/" + id + "/apply?lever-source=LinkedIn", true},
+		{eu, "https://jobs.eu.lever.co/acme/" + id, true},
+		{global, "https://jobs.eu.lever.co/acme/" + id, false},
+		{global, "https://jobs.lever.co/acme", false},
+		{global, "https://jobs.lever.co/acme/apply", false},
+	}
+
+	for _, tt := range tests {
+		u, err := url.Parse(tt.url)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tt.url, err)
+		}
+
+		slug, gotID, ok := tt.source.PostingIDFromURL(u)
+		if ok != tt.wantOK || (ok && (slug != "acme" || gotID != id)) {
+			t.Errorf("%s: PostingIDFromURL(%s) = %q, %q, %v; want ok %v", tt.source.Info().Name, tt.url, slug, gotID,
+				ok, tt.wantOK)
 		}
 	}
 }

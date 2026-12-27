@@ -4,12 +4,15 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/sources"
 )
 
 const (
@@ -20,6 +23,7 @@ const (
 var ErrNothingToUpdate = errors.New("nothing to update: give a status, a note or both")
 
 type jobRepository interface {
+	Add(ctx context.Context, job domain.Job, payload string) (int64, bool, error)
 	Matching(ctx context.Context, filter domain.JobFilter) ([]domain.Job, error)
 	ByID(ctx context.Context, id int64) (domain.Job, error)
 	Notes(ctx context.Context, jobID int64) ([]domain.Note, error)
@@ -27,12 +31,26 @@ type jobRepository interface {
 	Update(ctx context.Context, id int64, update domain.JobUpdate) error
 }
 
-type JobService struct {
-	repository jobRepository
+// postingSource gives one posting by its URL, such as a job on a Greenhouse board.
+type postingSource interface {
+	Info() sources.Info
+	PostingIDFromURL(u *url.URL) (slug, id string, ok bool)
+	Posting(ctx context.Context, slug, id string) (sources.Posting, error)
 }
 
-func NewJobService(repository jobRepository) *JobService {
-	return &JobService{repository: repository}
+type JobService struct {
+	repository jobRepository
+	sources    []postingSource
+}
+
+func NewJobService(repository jobRepository, postingSources ...postingSource) *JobService {
+	return &JobService{repository: repository, sources: postingSources}
+}
+
+// AddedJob is the job that Add saved or found. Created is false if the job was there already.
+type AddedJob struct {
+	JobDetails
+	Created bool
 }
 
 type JobPage struct {
@@ -126,6 +144,82 @@ func (s *JobService) Update(ctx context.Context, id int64, update domain.JobUpda
 	}
 
 	return s.ByID(ctx, id)
+}
+
+// Add saves a job that the user gives by hand. If the URL is a posting on a board that a source reads, Add takes the
+// posting from the source and uses the fields of manual only if the board no longer has the posting. A job that is
+// there already does not change. Add makes one request and does not retry, because the user waits for the result.
+func (s *JobService) Add(ctx context.Context, manual domain.ManualJob) (AddedJob, error) {
+	if manual.Workplace != "" {
+		workplace, err := domain.ParseWorkplace(string(manual.Workplace))
+		if err != nil {
+			return AddedJob{}, err
+		}
+
+		manual.Workplace = workplace
+	}
+
+	fetched, found, err := s.postingByURL(ctx, manual)
+
+	switch {
+	case errors.Is(err, sources.ErrNotFound) && strings.TrimSpace(manual.Title) == "":
+		return AddedJob{}, fmt.Errorf("%w; to add it by hand, give its title and text", err)
+	case errors.Is(err, sources.ErrNotFound):
+		found = false
+	case err != nil:
+		return AddedJob{}, err
+	}
+
+	if !found {
+		job, err := manual.Job()
+		if err != nil {
+			return AddedJob{}, err
+		}
+
+		fetched = domain.FetchedJob{Job: job}
+	}
+
+	id, created, err := s.repository.Add(ctx, fetched.Job, fetched.Payload)
+	if err != nil {
+		return AddedJob{}, err
+	}
+
+	details, err := s.ByID(ctx, id)
+
+	return AddedJob{JobDetails: details, Created: created}, err
+}
+
+// postingByURL asks the source of the URL for the posting. It returns false if no source reads the URL. A posting
+// without a company gets the company of manual or else the board slug.
+func (s *JobService) postingByURL(ctx context.Context, manual domain.ManualJob) (domain.FetchedJob, bool, error) {
+	if strings.TrimSpace(manual.URL) == "" {
+		return domain.FetchedJob{}, false, nil
+	}
+
+	u, err := domain.CanonicalURL(manual.URL)
+	if err != nil {
+		return domain.FetchedJob{}, false, err
+	}
+
+	for _, source := range s.sources {
+		slug, id, ok := source.PostingIDFromURL(u)
+		if !ok {
+			continue
+		}
+
+		posting, err := source.Posting(ctx, slug, id)
+		if err != nil {
+			return domain.FetchedJob{}, false, err
+		}
+
+		job := jobFrom(posting)
+		job.Source = source.Info().Name
+		job.Company = cmp.Or(job.Company, strings.TrimSpace(manual.Company), slug)
+
+		return domain.FetchedJob{Job: job, Payload: string(posting.Payload)}, true, nil
+	}
+
+	return domain.FetchedJob{}, false, nil
 }
 
 func parseStatuses(values []domain.JobStatus) ([]domain.JobStatus, error) {

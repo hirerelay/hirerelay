@@ -28,11 +28,15 @@ const (
 )
 
 var (
-	errInvalidSlug = errors.New("the slug can contain only letters, digits, - and _")
-	errNoJobsList  = errors.New("the response has no jobs list")
+	errInvalidSlug      = errors.New("the slug can contain only letters, digits, - and _")
+	errInvalidPostingID = errors.New("the posting ID can contain only digits")
+	errNoJobsList       = errors.New("the response has no jobs list")
 )
 
-var slugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+var (
+	slugPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+	postingIDPattern = regexp.MustCompile(`^[0-9]+$`)
+)
 
 type Source struct {
 	client    *http.Client
@@ -92,6 +96,54 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	}
 
 	return postings, nil
+}
+
+// Posting returns one open posting of the board. It returns sources.ErrNotFound if the board does not have the posting,
+// and the same errors as Board for the board.
+func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting, error) {
+	if !postingIDPattern.MatchString(id) {
+		return sources.Posting{}, boardError(slug, errInvalidPostingID)
+	}
+
+	var payload json.RawMessage
+
+	err := s.get(ctx, slug, "/jobs/"+id, &payload)
+	if errors.Is(err, sources.ErrNotFound) {
+		return sources.Posting{}, boardError(slug, fmt.Errorf("job %s: %w", id, sources.ErrNotFound))
+	}
+
+	if err != nil {
+		return sources.Posting{}, err
+	}
+
+	posting, err := postingFrom(payload)
+	if err != nil {
+		return sources.Posting{}, boardError(slug, err)
+	}
+
+	return posting, nil
+}
+
+// PostingIDFromURL finds the board slug and the posting ID in the URL of a job on a Greenhouse board, of its embedded
+// application form, or of the Job Board API.
+func (s *Source) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
+	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
+
+	switch strings.ToLower(u.Hostname()) {
+	case "boards.greenhouse.io", "job-boards.greenhouse.io":
+		switch {
+		case segments[0] == "embed":
+			slug, id = u.Query().Get("for"), u.Query().Get("token")
+		case len(segments) == 3 && segments[1] == "jobs":
+			slug, id = segments[0], segments[2]
+		}
+	case "boards-api.greenhouse.io":
+		if len(segments) == 5 && segments[0] == "v1" && segments[1] == "boards" && segments[3] == "jobs" {
+			slug, id = segments[2], segments[4]
+		}
+	}
+
+	return slug, id, slugPattern.MatchString(slug) && postingIDPattern.MatchString(id)
 }
 
 // SlugFromURL finds the board slug in the URL of a Greenhouse board, of a job on it, or of the Job Board API.

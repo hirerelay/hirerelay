@@ -97,6 +97,31 @@ func (f *fakeSource) Postings(_ context.Context, slug string) ([]sources.Posting
 	return f.postings[slug], nil
 }
 
+func (f *fakeSource) Posting(ctx context.Context, slug, id string) (sources.Posting, error) {
+	postings, err := f.Postings(ctx, slug)
+	if err != nil {
+		return sources.Posting{}, err
+	}
+
+	for _, posting := range postings {
+		if posting.ExternalID == id {
+			return posting, nil
+		}
+	}
+
+	return sources.Posting{}, fmt.Errorf("fake board %q, posting %q: %w", slug, id, sources.ErrNotFound)
+}
+
+// PostingIDFromURL reads URLs such as https://boards.example.com/<slug>/jobs/<id>.
+func (f *fakeSource) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
+	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if u.Hostname() != "boards.example.com" || len(segments) != 3 || segments[1] != "jobs" {
+		return "", "", false
+	}
+
+	return segments[0], segments[2], true
+}
+
 func (f *fakeSource) SlugFromURL(u *url.URL) (string, bool) {
 	if u.Hostname() != "boards.example.com" {
 		return "", false

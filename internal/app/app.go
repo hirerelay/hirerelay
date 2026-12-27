@@ -19,8 +19,8 @@ import (
 	"github.com/hirerelay/hirerelay/internal/version"
 )
 
-// Run does the CLI command in args. It writes the command output to stdout and the logs to stderr. Only the mcp command
-// reads stdin.
+// Run does the CLI command in args. It writes the command output to stdout and the logs to stderr. The mcp command
+// reads stdin, and the add command reads it for --description -.
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	var rp *ResourceProvider
 
@@ -54,7 +54,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				return ctx, err
 			}
 
-			rp = NewResourceProvider(cfg, stdout, stderr)
+			rp = NewResourceProvider(cfg, stdin, stdout, stderr)
 
 			return ctx, nil
 		},
@@ -160,6 +160,31 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 							return rp.UnwatchCommand().Run(ctx, int64(cmd.IntArg("id")))
 						},
 					},
+				},
+			},
+			{
+				Name:  "add",
+				Usage: "add a job by hand: a link to a posting, or its title and text",
+				Description: "If the URL is a job on Greenhouse, Lever or Ashby, hirerelay reads the posting " +
+					"from the job board. For any other site, give --title and the text of the posting.",
+				Arguments: []cli.Argument{&cli.StringArg{Name: "url", UsageText: "[url]"}},
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "title", Usage: "the job title"},
+					&cli.StringFlag{Name: "company", Usage: "the company"},
+					&cli.StringFlag{Name: "location", Usage: "the location"},
+					&cli.StringFlag{Name: "workplace", Usage: "remote, hybrid or onsite"},
+					&cli.StringFlag{Name: "description", Usage: "the text of the posting; - reads it from stdin"},
+				},
+				Before: openDatabase,
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return rp.AddCommand().Run(ctx, domain.ManualJob{
+						URL:         cmd.StringArg("url"),
+						Title:       cmd.String("title"),
+						Company:     cmd.String("company"),
+						Location:    cmd.String("location"),
+						Workplace:   domain.Workplace(cmd.String("workplace")),
+						Description: cmd.String("description"),
+					})
 				},
 			},
 			{

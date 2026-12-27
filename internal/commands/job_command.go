@@ -56,10 +56,20 @@ func printDetails(p *printer, details services.JobDetails) {
 	job := details.Job
 
 	p.printf("#%d %s\n", job.ID, singleLine(job.Title))
-	p.printf("Company:   %s\n", singleLine(job.Company))
-	p.printf("Location:  %s\n", locationOf(job))
+
+	if job.Company != "" {
+		p.printf("Company:   %s\n", singleLine(job.Company))
+	}
+
+	if location := locationOf(job); location != "" {
+		p.printf("Location:  %s\n", location)
+	}
+
 	p.printf("Status:    %s (since %s)\n", job.Status, formatTime(job.StatusChangedAt))
-	p.printf("URL:       %s\n", singleLine(job.URL))
+	if job.URL != "" {
+		p.printf("URL:       %s\n", singleLine(job.URL))
+	}
+
 	p.printf("Source:    %s, first seen %s\n", job.Source, formatTime(job.FirstSeenAt))
 
 	if !job.PostedAt.IsZero() {

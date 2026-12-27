@@ -35,11 +35,15 @@ var (
 )
 
 var (
-	errInvalidSlug    = errors.New("the slug can contain only letters, digits, ., - and _")
-	errNoPostingsList = errors.New("the response has no postings list")
+	errInvalidSlug      = errors.New("the slug can contain only letters, digits, ., - and _")
+	errInvalidPostingID = errors.New("the posting ID can contain only hexadecimal digits and -")
+	errNoPostingsList   = errors.New("the response has no postings list")
 )
 
-var slugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var (
+	slugPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	postingIDPattern = regexp.MustCompile(`^[0-9A-Fa-f][0-9A-Fa-f-]{7,}$`)
+)
 
 type Source struct {
 	client    *http.Client
@@ -63,7 +67,7 @@ func (s *Source) Info() sources.Info {
 // *sources.StatusError for another status that is not 200.
 func (s *Source) Board(ctx context.Context, slug string) (sources.Board, error) {
 	var postings []json.RawMessage
-	if err := s.get(ctx, slug, "&limit=1", &postings); err != nil {
+	if err := s.get(ctx, slug, "", "&limit=1", &postings); err != nil {
 		return sources.Board{}, err
 	}
 
@@ -75,7 +79,7 @@ func (s *Source) Board(ctx context.Context, slug string) (sources.Board, error) 
 // one.
 func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, error) {
 	var payloads *[]json.RawMessage
-	if err := s.get(ctx, slug, "", &payloads); err != nil {
+	if err := s.get(ctx, slug, "", "", &payloads); err != nil {
 		return nil, err
 	}
 
@@ -97,6 +101,49 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	return postings, nil
 }
 
+// Posting returns one published posting of the site. It returns sources.ErrNotFound if the site does not have the
+// posting, and the same errors as Board for the site.
+func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting, error) {
+	if !postingIDPattern.MatchString(id) {
+		return sources.Posting{}, s.boardError(slug, errInvalidPostingID)
+	}
+
+	var payload json.RawMessage
+
+	err := s.get(ctx, slug, "/"+id, "", &payload)
+	if errors.Is(err, sources.ErrNotFound) {
+		return sources.Posting{}, s.boardError(slug, fmt.Errorf("posting %s: %w", id, sources.ErrNotFound))
+	}
+
+	if err != nil {
+		return sources.Posting{}, err
+	}
+
+	posting, err := postingFrom(payload)
+	if err != nil {
+		return sources.Posting{}, s.boardError(slug, err)
+	}
+
+	return posting, nil
+}
+
+// PostingIDFromURL finds the site slug and the posting ID in the URL of a posting on a job site of the instance or of
+// its application form.
+func (s *Source) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
+	if !strings.EqualFold(u.Hostname(), s.instance.JobsHost) {
+		return "", "", false
+	}
+
+	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(segments) < 2 {
+		return "", "", false
+	}
+
+	slug, id = segments[0], segments[1]
+
+	return slug, id, slugPattern.MatchString(slug) && postingIDPattern.MatchString(id)
+}
+
 // SlugFromURL finds the site slug in the URL of a job site of the instance or of a posting on it.
 func (s *Source) SlugFromURL(u *url.URL) (string, bool) {
 	if !strings.EqualFold(u.Hostname(), s.instance.JobsHost) {
@@ -108,12 +155,12 @@ func (s *Source) SlugFromURL(u *url.URL) (string, bool) {
 	return slug, slugPattern.MatchString(slug)
 }
 
-func (s *Source) get(ctx context.Context, slug, query string, target any) error {
+func (s *Source) get(ctx context.Context, slug, path, query string, target any) error {
 	if !slugPattern.MatchString(slug) {
 		return s.boardError(slug, errInvalidSlug)
 	}
 
-	address := s.instance.APIURL + "/" + slug + "?mode=json" + query
+	address := s.instance.APIURL + "/" + slug + path + "?mode=json" + query
 	if err := httpjson.Get(ctx, s.client, address, s.userAgent, target); err != nil {
 		return s.boardError(slug, err)
 	}

@@ -57,6 +57,7 @@ func newSource(t *testing.T) *greenhouse.Source {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /acme", serveFile("board.json"))
 	mux.HandleFunc("GET /acme/jobs", requireContent(serveFile("jobs.json")))
+	mux.HandleFunc("GET /acme/jobs/4001", serveFile("job.json"))
 	mux.HandleFunc("GET /empty/jobs", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"jobs":[],"meta":{"total":0}}`))
 	})
@@ -305,4 +306,68 @@ type failingTransport struct {
 func (f failingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	f.t.Errorf("unexpected request to %s", request.URL)
 	return nil, errors.New("no requests expected")
+}
+
+func TestSource_Posting(t *testing.T) {
+	t.Parallel()
+
+	t.Run("gives one posting of the board", func(t *testing.T) {
+		t.Parallel()
+
+		posting, err := newSource(t).Posting(t.Context(), "acme", "4001")
+		if err != nil || posting.ExternalID != "4001" || posting.Title != "Senior Go Developer" {
+			t.Fatalf("posting = %+v, err = %v", posting, err)
+		}
+	})
+
+	t.Run("a posting that the board does not have is ErrNotFound", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := newSource(t).Posting(t.Context(), "acme", "9999")
+		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), `greenhouse board "acme": job 9999`) {
+			t.Fatalf("err = %v, want ErrNotFound that names the job", err)
+		}
+	})
+
+	t.Run("an ID with other characters is rejected without a request", func(t *testing.T) {
+		t.Parallel()
+
+		source := greenhouse.New(&http.Client{Transport: failingTransport{t}}, greenhouse.BaseURL, testUserAgent)
+		if _, err := source.Posting(t.Context(), "acme", "../4001"); err == nil {
+			t.Fatal("the ID was accepted")
+		}
+	})
+}
+
+func TestSource_PostingIDFromURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		url              string
+		wantSlug, wantID string
+		wantOK           bool
+	}{
+		{"https://job-boards.greenhouse.io/acme/jobs/4001", "acme", "4001", true},
+		{"https://boards.greenhouse.io/acme/jobs/4001?gh_src=abc", "acme", "4001", true},
+		{"https://boards.greenhouse.io/embed/job_app?for=acme&token=4001", "acme", "4001", true},
+		{"https://boards-api.greenhouse.io/v1/boards/acme/jobs/4001", "acme", "4001", true},
+		{"https://job-boards.greenhouse.io/acme", "", "", false},
+		{"https://job-boards.greenhouse.io/acme/jobs/apply", "", "", false},
+		{"https://acme.com/careers?gh_jid=4001", "", "", false},
+	}
+
+	source := greenhouse.New(http.DefaultClient, greenhouse.BaseURL, testUserAgent)
+
+	for _, tt := range tests {
+		u, err := url.Parse(tt.url)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tt.url, err)
+		}
+
+		slug, id, ok := source.PostingIDFromURL(u)
+		if ok != tt.wantOK || (ok && (slug != tt.wantSlug || id != tt.wantID)) {
+			t.Errorf("PostingIDFromURL(%s) = %q, %q, %v; want %q, %q, %v", tt.url, slug, id, ok,
+				tt.wantSlug, tt.wantID, tt.wantOK)
+		}
+	}
 }

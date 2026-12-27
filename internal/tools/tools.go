@@ -42,6 +42,7 @@ func New(jobService JobService, watchlistService WatchlistService, searchService
 		listJobsTool(jobService),
 		getJobTool(jobService),
 		updateJobTool(jobService),
+		addJobTool(jobService),
 		searchJobsTool(searchService),
 		listWatchlistTool(watchlistService),
 		watchCompanyTool(watchlistService),
