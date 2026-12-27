@@ -12,6 +12,7 @@ import (
 	"github.com/hirerelay/hirerelay/internal/commands"
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
 type fixedSearch struct {
@@ -20,6 +21,14 @@ type fixedSearch struct {
 
 func (f fixedSearch) Run(context.Context) (services.SearchReport, error) {
 	return f.report, nil
+}
+
+type fixedSummaries struct {
+	summaries []usecases.SearchSummary
+}
+
+func (f fixedSummaries) Summaries(context.Context) ([]usecases.SearchSummary, error) {
+	return f.summaries, nil
 }
 
 func TestSearchCommand(t *testing.T) {
@@ -36,15 +45,22 @@ func TestSearchCommand(t *testing.T) {
 		},
 	}}
 
+	summaries := fixedSummaries{summaries: []usecases.SearchSummary{
+		{Search: domain.SavedSearch{Name: "product in Cyprus\x1b[31m"}, New: 2},
+	}}
+
 	var out bytes.Buffer
-	err := commands.NewSearchCommand(fixedSearch{report: report}, &out).Run(t.Context())
+	err := commands.NewSearchCommand(fixedSearch{report: report}, summaries, &out).Run(t.Context())
 
 	if !errors.Is(err, commands.ErrSearchIncomplete) || !strings.Contains(err.Error(), "1 of 2 boards") {
 		t.Errorf("err = %v, want ErrSearchIncomplete for 1 of 2 boards", err)
 	}
 
 	text := out.String()
-	wants := []string{"12 found, 3 new, 1 closed", "failed: connection reset", "Found 12 jobs: 3 new, 1 closed"}
+	wants := []string{
+		"12 found, 3 new, 1 closed", "failed: connection reset", "Found 12 jobs: 3 new, 1 closed",
+		"product in Cyprus [31m: 2 new", "hirerelay jobs --search <name> --status new",
+	}
 	for _, want := range wants {
 		if !strings.Contains(text, want) {
 			t.Errorf("output does not contain %q:\n%s", want, text)

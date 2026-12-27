@@ -20,6 +20,7 @@ import (
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
 	"github.com/hirerelay/hirerelay/internal/tools"
+	"github.com/hirerelay/hirerelay/internal/usecases"
 	"github.com/hirerelay/hirerelay/internal/version"
 	"github.com/hirerelay/hirerelay/sources/ashby"
 	"github.com/hirerelay/hirerelay/sources/greenhouse"
@@ -45,23 +46,30 @@ type ResourceProvider struct {
 	leverEUSource    *lever.Source
 	ashbySource      *ashby.Source
 
-	jobRepository    *repositories.JobRepository
-	boardRepository  *repositories.BoardRepository
-	jobService       *services.JobService
-	watchlistService *services.WatchlistService
-	searchService    *services.SearchService
-	mcpServer        *mcpsdk.Server
+	jobRepository         *repositories.JobRepository
+	boardRepository       *repositories.BoardRepository
+	savedSearchRepository *repositories.SavedSearchRepository
+	jobService            *services.JobService
+	watchlistService      *services.WatchlistService
+	searchService         *services.SearchService
+	savedSearchService    *services.SavedSearchService
+	jobUseCase            *usecases.JobUseCase
+	savedSearchUseCase    *usecases.SavedSearchUseCase
+	mcpServer             *mcpsdk.Server
 
-	initCommand      *commands.InitCommand
-	doctorCommand    *commands.DoctorCommand
-	jobsCommand      *commands.JobsCommand
-	jobCommand       *commands.JobCommand
-	searchCommand    *commands.SearchCommand
-	watchlistCommand *commands.WatchlistCommand
-	watchCommand     *commands.WatchCommand
-	unwatchCommand   *commands.UnwatchCommand
-	connectCommand   *commands.ConnectCommand
-	addCommand       *commands.AddCommand
+	initCommand          *commands.InitCommand
+	doctorCommand        *commands.DoctorCommand
+	jobsCommand          *commands.JobsCommand
+	jobCommand           *commands.JobCommand
+	searchCommand        *commands.SearchCommand
+	watchlistCommand     *commands.WatchlistCommand
+	watchCommand         *commands.WatchCommand
+	unwatchCommand       *commands.UnwatchCommand
+	connectCommand       *commands.ConnectCommand
+	addCommand           *commands.AddCommand
+	savedSearchesCommand *commands.SavedSearchesCommand
+	saveSearchCommand    *commands.SaveSearchCommand
+	removeSearchCommand  *commands.RemoveSearchCommand
 }
 
 func NewResourceProvider(cfg config.Config, stdin io.Reader, stdout, stderr io.Writer) *ResourceProvider {
@@ -197,9 +205,48 @@ func (rp *ResourceProvider) JobService() *services.JobService {
 	return rp.jobService
 }
 
+func (rp *ResourceProvider) SavedSearchRepository() *repositories.SavedSearchRepository {
+	if rp.savedSearchRepository == nil {
+		rp.savedSearchRepository = repositories.NewSavedSearchRepository(rp.database)
+	}
+
+	return rp.savedSearchRepository
+}
+
+func (rp *ResourceProvider) SavedSearchService() *services.SavedSearchService {
+	if rp.savedSearchService == nil {
+		rp.savedSearchService = services.NewSavedSearchService(rp.SavedSearchRepository())
+	}
+
+	return rp.savedSearchService
+}
+
+func (rp *ResourceProvider) JobUseCase() *usecases.JobUseCase {
+	if rp.jobUseCase == nil {
+		rp.jobUseCase = usecases.NewJobUseCase(rp.JobService(), rp.SavedSearchService())
+	}
+
+	return rp.jobUseCase
+}
+
+func (rp *ResourceProvider) SavedSearchUseCase() *usecases.SavedSearchUseCase {
+	if rp.savedSearchUseCase == nil {
+		rp.savedSearchUseCase = usecases.NewSavedSearchUseCase(rp.SavedSearchService(), rp.JobService())
+	}
+
+	return rp.savedSearchUseCase
+}
+
 func (rp *ResourceProvider) MCPServer() *mcpsdk.Server {
 	if rp.mcpServer == nil {
-		registry := tools.New(rp.JobService(), rp.WatchlistService(), rp.SearchService())
+		registry := tools.New(
+			rp.JobService(),
+			rp.JobUseCase(),
+			rp.WatchlistService(),
+			rp.SearchService(),
+			rp.SavedSearchService(),
+			rp.SavedSearchUseCase(),
+		)
 		rp.mcpServer = mcp.NewServer(rp.logger, version.String(), registry)
 	}
 
@@ -225,7 +272,7 @@ func (rp *ResourceProvider) DoctorCommand() *commands.DoctorCommand {
 
 func (rp *ResourceProvider) JobsCommand() *commands.JobsCommand {
 	if rp.jobsCommand == nil {
-		rp.jobsCommand = commands.NewJobsCommand(rp.JobService(), rp.stdout)
+		rp.jobsCommand = commands.NewJobsCommand(rp.JobUseCase(), rp.stdout)
 	}
 
 	return rp.jobsCommand
@@ -241,7 +288,7 @@ func (rp *ResourceProvider) JobCommand() *commands.JobCommand {
 
 func (rp *ResourceProvider) SearchCommand() *commands.SearchCommand {
 	if rp.searchCommand == nil {
-		rp.searchCommand = commands.NewSearchCommand(rp.SearchService(), rp.stdout)
+		rp.searchCommand = commands.NewSearchCommand(rp.SearchService(), rp.SavedSearchUseCase(), rp.stdout)
 	}
 
 	return rp.searchCommand
@@ -277,6 +324,30 @@ func (rp *ResourceProvider) AddCommand() *commands.AddCommand {
 	}
 
 	return rp.addCommand
+}
+
+func (rp *ResourceProvider) SavedSearchesCommand() *commands.SavedSearchesCommand {
+	if rp.savedSearchesCommand == nil {
+		rp.savedSearchesCommand = commands.NewSavedSearchesCommand(rp.SavedSearchUseCase(), rp.stdout)
+	}
+
+	return rp.savedSearchesCommand
+}
+
+func (rp *ResourceProvider) SaveSearchCommand() *commands.SaveSearchCommand {
+	if rp.saveSearchCommand == nil {
+		rp.saveSearchCommand = commands.NewSaveSearchCommand(rp.SavedSearchService(), rp.stdout)
+	}
+
+	return rp.saveSearchCommand
+}
+
+func (rp *ResourceProvider) RemoveSearchCommand() *commands.RemoveSearchCommand {
+	if rp.removeSearchCommand == nil {
+		rp.removeSearchCommand = commands.NewRemoveSearchCommand(rp.SavedSearchService(), rp.stdout)
+	}
+
+	return rp.removeSearchCommand
 }
 
 func (rp *ResourceProvider) ConnectCommand() *commands.ConnectCommand {

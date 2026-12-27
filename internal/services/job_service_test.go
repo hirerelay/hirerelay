@@ -18,7 +18,8 @@ import (
 func newService(t *testing.T) (*services.JobService, *repositories.JobRepository) {
 	t.Helper()
 
-	repository := repositories.NewJobRepository(openDatabase(t))
+	database := openDatabase(t)
+	repository := repositories.NewJobRepository(database)
 
 	return services.NewJobService(repository), repository
 }
@@ -144,6 +145,30 @@ func TestJobs_List(t *testing.T) {
 			if len(page.Jobs) != want || !page.HasMore {
 				t.Errorf("limit %d: %d jobs, has more %t; want %d, true", limit, len(page.Jobs), page.HasMore, want)
 			}
+		}
+	})
+
+	t.Run("lists and counts on all pages only the active jobs that meet the criteria", func(t *testing.T) {
+		t.Parallel()
+
+		jobService, repository := newService(t)
+		ids := addJobs(t, repository, 4)
+
+		_, err := jobService.Update(t.Context(), ids[1], domain.JobUpdate{Status: domain.StatusDismissed})
+		if err != nil {
+			t.Fatalf("dismiss: %v", err)
+		}
+
+		filter := domain.JobFilter{Criteria: domain.JobCriteria{Exclusions: []string{"3"}}, Limit: 1}
+
+		page, err := jobService.Matching(t.Context(), filter)
+		if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != ids[2] || !page.HasMore {
+			t.Fatalf("Matching = %+v, %v; want job %d and more", page, err, ids[2])
+		}
+
+		count, err := jobService.Count(t.Context(), filter)
+		if err != nil || count != 2 {
+			t.Fatalf("Count = %d, %v; want 2", count, err)
 		}
 	})
 }

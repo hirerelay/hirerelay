@@ -10,13 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/hirerelay/hirerelay/internal/db"
 	"github.com/hirerelay/hirerelay/internal/domain"
 )
-
-const storedTimeLayout = "2006-01-02T15:04:05.000Z"
 
 const jobColumns = `
 	jobs.id, jobs.source, jobs.external_id, jobs.url, jobs.title, jobs.company, jobs.location,
@@ -207,37 +204,85 @@ func upsertJobs(
 	return ids, newJobs, nil
 }
 
-// Matching returns the jobs with one of filter.Statuses. If filter.Query is not empty, Matching returns only the jobs
-// that contain all its words, best match first. Otherwise the jobs found most recently come first.
+// Matching returns the jobs with one of filter.Statuses that meet filter.Criteria. If filter.Query is not empty,
+// Matching returns only the jobs that contain all its words, best match first. Otherwise the jobs found most recently
+// come first. For PostedWithinDays, a job without a posting date counts from the time when hirerelay found it.
 func (r *JobRepository) Matching(ctx context.Context, filter domain.JobFilter) ([]domain.Job, error) {
-	const listQuery = `
-		SELECT ` + jobColumns + `
-		FROM jobs
-		WHERE jobs.status IN (SELECT value FROM json_each(?))
-		ORDER BY jobs.first_seen_at DESC, jobs.id DESC
-		LIMIT ? OFFSET ?
-	`
+	jobs := make([]domain.Job, 0)
+	skip := filter.Offset
 
-	const searchQuery = `
-		SELECT ` + jobColumns + `
-		FROM jobs_fts
-		JOIN jobs ON jobs.id = jobs_fts.rowid
-		WHERE jobs_fts MATCH ? AND jobs.status IN (SELECT value FROM json_each(?))
-		ORDER BY jobs_fts.rank, jobs.id DESC
-		LIMIT ? OFFSET ?
-	`
+	collect := func(job domain.Job) bool {
+		switch {
+		case skip > 0:
+			skip--
+			return true
+		case len(jobs) < filter.Limit:
+			jobs = append(jobs, job)
+			return len(jobs) < filter.Limit
+		default:
+			return false
+		}
+	}
 
-	statuses, err := json.Marshal(filter.Statuses)
-	if err != nil {
+	if err := r.visitMatching(ctx, filter, collect); err != nil {
 		return nil, fmt.Errorf("find jobs: %w", err)
 	}
 
-	query, arguments := listQuery, []any{string(statuses), filter.Limit, filter.Offset}
+	return jobs, nil
+}
+
+// CountMatching returns the number of jobs that Matching finds with no limit and no offset.
+func (r *JobRepository) CountMatching(ctx context.Context, filter domain.JobFilter) (int, error) {
+	count := 0
+
+	countJob := func(domain.Job) bool {
+		count++
+		return true
+	}
+
+	if err := r.visitMatching(ctx, filter, countJob); err != nil {
+		return 0, fmt.Errorf("count jobs: %w", err)
+	}
+
+	return count, nil
+}
+
+// visitMatching gives each job that Matching finds to visit, in the order of Matching, until visit returns false. The
+// database checks the statuses, the query and the posting date; Criteria.Matches checks the other conditions.
+func (r *JobRepository) visitMatching(ctx context.Context, filter domain.JobFilter, visit func(domain.Job) bool) error {
+	const (
+		conditions = `
+			jobs.status IN (SELECT value FROM json_each(?))
+			AND (? = '' OR coalesce(jobs.posted_at, jobs.first_seen_at) >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?))`
+		listQuery = `
+			SELECT ` + jobColumns + `
+			FROM jobs
+			WHERE ` + conditions + `
+			ORDER BY jobs.first_seen_at DESC, jobs.id DESC`
+		searchQuery = `
+			SELECT ` + jobColumns + `
+			FROM jobs_fts
+			JOIN jobs ON jobs.id = jobs_fts.rowid
+			WHERE jobs_fts MATCH ? AND ` + conditions + `
+			ORDER BY jobs_fts.rank, jobs.id DESC`
+	)
+
+	statuses, err := json.Marshal(filter.Statuses)
+	if err != nil {
+		return err
+	}
+
+	criteria := filter.Criteria
+
+	postedWithin := ""
+	if criteria.PostedWithinDays > 0 {
+		postedWithin = fmt.Sprintf("-%d days", criteria.PostedWithinDays)
+	}
+
+	query, arguments := listQuery, []any{string(statuses), postedWithin, postedWithin}
 	if match := matchExpression(filter.Query); match != "" {
 		query, arguments = searchQuery, append([]any{match}, arguments...)
 	}
-
-	jobs := make([]domain.Job, 0)
 
 	find := func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, query, arguments...)
@@ -253,17 +298,15 @@ func (r *JobRepository) Matching(ctx context.Context, filter domain.JobFilter) (
 				return err
 			}
 
-			jobs = append(jobs, job)
+			if criteria.Matches(job) && !visit(job) {
+				return nil
+			}
 		}
 
 		return rows.Err()
 	}
 
-	if err := r.database.Read(ctx, find); err != nil {
-		return nil, fmt.Errorf("find jobs: %w", err)
-	}
-
-	return jobs, nil
+	return r.database.Read(ctx, find)
 }
 
 // ByID returns ErrNotFound if no job has the ID.
@@ -423,62 +466,30 @@ func applyUpdate(ctx context.Context, tx *sql.Tx, id int64, update domain.JobUpd
 	return nil
 }
 
-// execStatement gives the work of a transaction that runs one statement.
-func execStatement(query string, arguments ...any) db.TxFunc {
-	return func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, query, arguments...)
-		return err
-	}
-}
-
 func jobNotFoundError(id int64) error {
 	return fmt.Errorf("job %d: %w", id, ErrNotFound)
-}
-
-type rowScanner interface {
-	Scan(dest ...any) error
 }
 
 func scanJob(row rowScanner) (domain.Job, error) {
 	var job domain.Job
 
 	err := row.Scan(
-		&job.ID, &job.Source, &job.ExternalID, &job.URL, &job.Title, &job.Company, &job.Location,
-		&job.Workplace, &job.Description, timeColumn{&job.PostedAt}, timeColumn{&job.FirstSeenAt},
-		timeColumn{&job.LastSeenAt}, timeColumn{&job.ClosedAt}, &job.Status, timeColumn{&job.StatusChangedAt},
+		&job.ID,
+		&job.Source,
+		&job.ExternalID,
+		&job.URL,
+		&job.Title,
+		&job.Company,
+		&job.Location,
+		&job.Workplace,
+		&job.Description,
+		timeColumn{&job.PostedAt},
+		timeColumn{&job.FirstSeenAt},
+		timeColumn{&job.LastSeenAt},
+		timeColumn{&job.ClosedAt},
+		&job.Status,
+		timeColumn{&job.StatusChangedAt},
 	)
 
 	return job, err
-}
-
-// timeColumn reads a TEXT time in storedTimeLayout. NULL gives the zero time.
-type timeColumn struct {
-	target *time.Time
-}
-
-func (c timeColumn) Scan(value any) error {
-	switch value := value.(type) {
-	case nil:
-		*c.target = time.Time{}
-		return nil
-	case string:
-		parsed, err := time.Parse(storedTimeLayout, value)
-		if err != nil {
-			return err
-		}
-
-		*c.target = parsed
-
-		return nil
-	default:
-		return fmt.Errorf("time column has Go type %T, want string", value)
-	}
-}
-
-func formatOptionalTime(t time.Time) sql.NullString {
-	if t.IsZero() {
-		return sql.NullString{}
-	}
-
-	return sql.NullString{String: t.UTC().Format(storedTimeLayout), Valid: true}
 }

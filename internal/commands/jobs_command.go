@@ -12,16 +12,17 @@ import (
 
 // JobsCommand shows the saved jobs as a table.
 type JobsCommand struct {
-	jobService JobService
+	jobUseCase JobUseCase
 	out        io.Writer
 }
 
-func NewJobsCommand(jobService JobService, out io.Writer) *JobsCommand {
-	return &JobsCommand{jobService: jobService, out: out}
+func NewJobsCommand(jobUseCase JobUseCase, out io.Writer) *JobsCommand {
+	return &JobsCommand{jobUseCase: jobUseCase, out: out}
 }
 
-func (c *JobsCommand) Run(ctx context.Context, filter domain.JobFilter) error {
-	page, err := c.jobService.Matching(ctx, filter)
+// Run shows the jobs that match the filter. If searchName is not empty, it shows only the jobs of that saved search.
+func (c *JobsCommand) Run(ctx context.Context, filter domain.JobFilter, searchName string) error {
+	page, err := c.jobUseCase.Matching(ctx, filter, searchName)
 	if err != nil {
 		return err
 	}

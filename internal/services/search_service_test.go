@@ -76,7 +76,9 @@ func (f searchFixture) run(t *testing.T) services.SearchReport {
 func (f searchFixture) jobs(t *testing.T) []domain.Job {
 	t.Helper()
 
-	jobs, err := f.jobRepository.Matching(t.Context(), domain.JobFilter{Statuses: domain.JobStatuses(), Limit: 100})
+	allJobs := domain.JobFilter{Statuses: domain.JobStatuses(), Limit: 100}
+
+	jobs, err := f.jobRepository.Matching(t.Context(), allJobs)
 	if err != nil {
 		t.Fatalf("jobs: %v", err)
 	}

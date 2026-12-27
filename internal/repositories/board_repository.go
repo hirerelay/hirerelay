@@ -135,8 +135,13 @@ func scanBoard(row rowScanner) (domain.Board, error) {
 	var board domain.Board
 
 	err := row.Scan(
-		&board.ID, &board.Source, &board.Slug, &board.Company,
-		timeColumn{&board.AddedAt}, timeColumn{&board.FetchedAt}, &board.FetchError,
+		&board.ID,
+		&board.Source,
+		&board.Slug,
+		&board.Company,
+		timeColumn{&board.AddedAt},
+		timeColumn{&board.FetchedAt},
+		&board.FetchError,
 	)
 
 	return board, err

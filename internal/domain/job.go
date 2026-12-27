@@ -107,10 +107,12 @@ func (j Job) Closed() bool {
 	return !j.ClosedAt.IsZero()
 }
 
-// JobFilter selects jobs for a list. If Query is not empty, only the jobs that contain all its words match.
+// JobFilter selects jobs for a list. If Query is not empty, only the jobs that contain all its words match. Only the
+// jobs that meet Criteria match.
 type JobFilter struct {
 	Statuses []JobStatus
 	Query    string
+	Criteria JobCriteria
 	Limit    int
 	Offset   int
 }

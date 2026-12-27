@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package services contains the use cases of hirerelay. The CLI and the agent tools call the same services.
+// Package services contains the rules of each area of hirerelay, such as jobs, boards and saved searches. A service
+// uses the repository of its area and outside clients, such as job sources. Package usecases combines the services.
 package services
 
 import (
@@ -25,6 +26,7 @@ var ErrNothingToUpdate = errors.New("nothing to update: give a status, a note or
 type jobRepository interface {
 	Add(ctx context.Context, job domain.Job, payload string) (int64, bool, error)
 	Matching(ctx context.Context, filter domain.JobFilter) ([]domain.Job, error)
+	CountMatching(ctx context.Context, filter domain.JobFilter) (int, error)
 	ByID(ctx context.Context, id int64) (domain.Job, error)
 	Notes(ctx context.Context, jobID int64) ([]domain.Note, error)
 	StatusChanges(ctx context.Context, jobID int64) ([]domain.StatusChange, error)
@@ -68,13 +70,9 @@ type JobDetails struct {
 // Matching returns one page of the jobs that match the filter. Without statuses in the filter, the page has all jobs
 // except the dismissed ones. A limit of 0 means DefaultJobPageSize; a limit above MaxJobPageSize means MaxJobPageSize.
 func (s *JobService) Matching(ctx context.Context, filter domain.JobFilter) (JobPage, error) {
-	statuses, err := parseStatuses(filter.Statuses)
+	statuses, err := statusesOrActive(filter.Statuses)
 	if err != nil {
 		return JobPage{}, err
-	}
-
-	if len(statuses) == 0 {
-		statuses = domain.ActiveJobStatuses()
 	}
 
 	limit := filter.Limit
@@ -88,6 +86,7 @@ func (s *JobService) Matching(ctx context.Context, filter domain.JobFilter) (Job
 	jobs, err := s.repository.Matching(ctx, domain.JobFilter{
 		Statuses: statuses,
 		Query:    filter.Query,
+		Criteria: filter.Criteria,
 		Limit:    limit + 1,
 		Offset:   offset,
 	})
@@ -103,7 +102,21 @@ func (s *JobService) Matching(ctx context.Context, filter domain.JobFilter) (Job
 	return page, nil
 }
 
-func (s *JobService) ByID(ctx context.Context, id int64) (JobDetails, error) {
+// Count returns the number of the jobs that Matching finds with the filter, on all pages.
+func (s *JobService) Count(ctx context.Context, filter domain.JobFilter) (int, error) {
+	statuses, err := statusesOrActive(filter.Statuses)
+	if err != nil {
+		return 0, err
+	}
+
+	return s.repository.CountMatching(ctx, domain.JobFilter{
+		Statuses: statuses,
+		Query:    filter.Query,
+		Criteria: filter.Criteria,
+	})
+}
+
+func (s *JobService) Details(ctx context.Context, id int64) (JobDetails, error) {
 	job, err := s.repository.ByID(ctx, id)
 	if err != nil {
 		return JobDetails{}, err
@@ -143,7 +156,7 @@ func (s *JobService) Update(ctx context.Context, id int64, update domain.JobUpda
 		return JobDetails{}, err
 	}
 
-	return s.ByID(ctx, id)
+	return s.Details(ctx, id)
 }
 
 // Add saves a job that the user gives by hand. If the URL is a posting on a board that a source reads, Add takes the
@@ -184,7 +197,7 @@ func (s *JobService) Add(ctx context.Context, manual domain.ManualJob) (AddedJob
 		return AddedJob{}, err
 	}
 
-	details, err := s.ByID(ctx, id)
+	details, err := s.Details(ctx, id)
 
 	return AddedJob{JobDetails: details, Created: created}, err
 }
@@ -222,7 +235,12 @@ func (s *JobService) postingByURL(ctx context.Context, manual domain.ManualJob) 
 	return domain.FetchedJob{}, false, nil
 }
 
-func parseStatuses(values []domain.JobStatus) ([]domain.JobStatus, error) {
+// statusesOrActive parses the statuses. No statuses give the active statuses, that is, all except dismissed.
+func statusesOrActive(values []domain.JobStatus) ([]domain.JobStatus, error) {
+	if len(values) == 0 {
+		return domain.ActiveJobStatuses(), nil
+	}
+
 	statuses := make([]domain.JobStatus, 0, len(values))
 	for _, value := range values {
 		status, err := domain.ParseJobStatus(string(value))
