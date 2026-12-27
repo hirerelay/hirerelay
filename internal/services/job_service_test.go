@@ -248,3 +248,29 @@ func TestJobs_SearchSummaries(t *testing.T) {
 		}
 	})
 }
+
+func TestJobs_Add(t *testing.T) {
+	t.Parallel()
+
+	t.Run("saves the job, and the same job again changes nothing", func(t *testing.T) {
+		t.Parallel()
+
+		jobService, _ := newService(t)
+		job := domain.Job{
+			Source: "greenhouse", ExternalID: "7", URL: "https://careers.example.com/acme/jobs/7",
+			Title: "Go Developer", Company: "Acme", Workplace: domain.WorkplaceRemote,
+		}
+
+		first, err := jobService.Add(t.Context(), domain.FetchedJob{Job: job, Payload: "{}"})
+		if err != nil || !first.Created || first.Job.ID == 0 || first.Job.Status != domain.StatusNew {
+			t.Fatalf("first Add = %+v, %v; want a new job", first, err)
+		}
+
+		job.Title = "Senior Go Developer"
+
+		second, err := jobService.Add(t.Context(), domain.FetchedJob{Job: job, Payload: "{}"})
+		if err != nil || second.Created || second.Job.ID != first.Job.ID || second.Job.Title != "Go Developer" {
+			t.Fatalf("second Add = %+v, %v; want the first job as it was", second, err)
+		}
+	})
+}

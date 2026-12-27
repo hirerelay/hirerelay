@@ -173,9 +173,9 @@ func updateJobTool(jobService JobService) Tool {
 	return tool
 }
 
-func addJobTool(jobService JobService) Tool {
+func addJobTool(jobUseCase JobUseCase) Tool {
 	addJob := func(ctx context.Context, input addJobInput) (addJobOutput, error) {
-		added, err := jobService.Add(ctx, domain.ManualJob{
+		added, err := jobUseCase.Add(ctx, domain.ManualJob{
 			URL:         input.URL,
 			Title:       input.Title,
 			Company:     input.Company,

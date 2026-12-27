@@ -67,12 +67,12 @@ func (c *WatchlistCommand) Run(ctx context.Context) error {
 // WatchCommand adds career pages to the watchlist. If one address fails, WatchCommand adds the others and then returns
 // the errors.
 type WatchCommand struct {
-	watchlistService WatchlistService
+	watchlistUseCase WatchlistUseCase
 	out              io.Writer
 }
 
-func NewWatchCommand(watchlistService WatchlistService, out io.Writer) *WatchCommand {
-	return &WatchCommand{watchlistService: watchlistService, out: out}
+func NewWatchCommand(watchlistUseCase WatchlistUseCase, out io.Writer) *WatchCommand {
+	return &WatchCommand{watchlistUseCase: watchlistUseCase, out: out}
 }
 
 func (c *WatchCommand) Run(ctx context.Context, addresses []string) error {
@@ -85,7 +85,7 @@ func (c *WatchCommand) Run(ctx context.Context, addresses []string) error {
 	var failures []error
 
 	for _, address := range addresses {
-		careerPage, err := c.watchlistService.Add(ctx, address)
+		careerPage, err := c.watchlistUseCase.Add(ctx, address)
 		if err != nil {
 			failures = append(failures, err)
 			continue

@@ -50,9 +50,9 @@ func listWatchlistTool(watchlistService WatchlistService) Tool {
 	}, listWatchlist)
 }
 
-func watchCompanyTool(watchlistService WatchlistService) Tool {
+func watchCompanyTool(watchlistUseCase WatchlistUseCase) Tool {
 	watchCompany := func(ctx context.Context, input watchCompanyInput) (careerPageSummary, error) {
-		careerPage, err := watchlistService.Add(ctx, input.Address)
+		careerPage, err := watchlistUseCase.Add(ctx, input.Address)
 		if err != nil {
 			return careerPageSummary{}, err
 		}

@@ -42,13 +42,14 @@ func newSearchFixture(t *testing.T) searchFixture {
 	source := testsupport.NewFakeSource()
 	jobRepository := repositories.NewJobRepository(database)
 	jobService := services.NewJobService(jobRepository)
-	watchlistService := services.NewWatchlistService(repositories.NewCareerPageRepository(database), source)
+	watchlistService := services.NewWatchlistService(repositories.NewCareerPageRepository(database))
+	sourceService := services.NewSourceService(source)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
 	logger := slog.New(slog.DiscardHandler)
 
 	return searchFixture{
 		searchUseCase: usecases.NewSearchUseCase(
-			watchlistService, jobService, savedSearchService, testFetchPolicy, logger),
+			watchlistService, sourceService, jobService, savedSearchService, testFetchPolicy, logger),
 		watchlistService:   watchlistService,
 		savedSearchService: savedSearchService,
 		jobRepository:      jobRepository,
@@ -61,7 +62,7 @@ func (f searchFixture) watch(t *testing.T, slug, company string, postings ...sou
 
 	f.source.AddCareerPage(slug, company, postings...)
 
-	careerPage, err := f.watchlistService.Add(t.Context(), "fake:"+slug)
+	careerPage, err := f.watchlistService.Add(t.Context(), domain.NewCareerPage("fake", slug, company))
 	if err != nil {
 		t.Fatalf("watch %s: %v", slug, err)
 	}

@@ -15,6 +15,7 @@ import (
 )
 
 type fixture struct {
+	source             *testsupport.FakeSource
 	jobService         *services.JobService
 	savedSearchService *services.SavedSearchService
 	jobRepository      *repositories.JobRepository
@@ -29,12 +30,15 @@ func newFixture(t *testing.T) fixture {
 	jobRepository := repositories.NewJobRepository(database)
 	jobService := services.NewJobService(jobRepository)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
+	source := testsupport.NewFakeSource()
+	source.AddCareerPage("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
 
 	return fixture{
+		source:             source,
 		jobService:         jobService,
 		savedSearchService: savedSearchService,
 		jobRepository:      jobRepository,
-		jobUseCase:         usecases.NewJobUseCase(jobService, savedSearchService),
+		jobUseCase:         usecases.NewJobUseCase(jobService, savedSearchService, services.NewSourceService(source)),
 		savedSearchUseCase: usecases.NewSavedSearchUseCase(savedSearchService, jobService),
 	}
 }

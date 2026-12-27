@@ -12,13 +12,6 @@ import (
 	"github.com/hirerelay/hirerelay/internal/repositories"
 )
 
-type savedSearchRepository interface {
-	Save(ctx context.Context, search domain.SavedSearch) (domain.SavedSearch, bool, error)
-	All(ctx context.Context) ([]domain.SavedSearch, error)
-	ByName(ctx context.Context, name string) (domain.SavedSearch, error)
-	DeleteByName(ctx context.Context, name string) error
-}
-
 type SavedSearchService struct {
 	repository savedSearchRepository
 }

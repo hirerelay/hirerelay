@@ -51,18 +51,17 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	jobService := services.NewJobService(repository)
 	watchlistService := services.NewWatchlistService(careerPageRepository)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
+	sourceService := services.NewSourceService()
 	savedSearchUseCase := usecases.NewSavedSearchUseCase(savedSearchService, jobService)
+	searchUseCase := usecases.NewSearchUseCase(
+		watchlistService, sourceService, jobService, savedSearchService, usecases.DefaultFetchPolicy(), logger,
+	)
 	registry := tools.New(
 		jobService,
-		usecases.NewJobUseCase(jobService, savedSearchService),
+		usecases.NewJobUseCase(jobService, savedSearchService, sourceService),
 		watchlistService,
-		usecases.NewSearchUseCase(
-			watchlistService,
-			jobService,
-			savedSearchService,
-			usecases.DefaultFetchPolicy(),
-			logger,
-		),
+		usecases.NewWatchlistUseCase(sourceService, watchlistService),
+		searchUseCase,
 		savedSearchService,
 		savedSearchUseCase,
 	)

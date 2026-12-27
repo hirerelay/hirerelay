@@ -23,13 +23,11 @@ type Database interface {
 type OpenDatabaseFunc func(ctx context.Context) (Database, error)
 
 type JobService interface {
-	Add(ctx context.Context, manual domain.ManualJob) (services.AddedJob, error)
 	Details(ctx context.Context, id int64) (services.JobDetails, error)
 	Update(ctx context.Context, id int64, update domain.JobUpdate) (services.JobDetails, error)
 }
 
 type WatchlistService interface {
-	Add(ctx context.Context, address string) (domain.CareerPage, error)
 	Remove(ctx context.Context, id int64) error
 	CareerPages(ctx context.Context) ([]domain.CareerPage, error)
 }
@@ -45,6 +43,11 @@ type SavedSearchService interface {
 
 type JobUseCase interface {
 	Matching(ctx context.Context, filter domain.JobFilter, searchName string) (services.JobPage, error)
+	Add(ctx context.Context, manual domain.ManualJob) (services.AddedJob, error)
+}
+
+type WatchlistUseCase interface {
+	Add(ctx context.Context, address string) (domain.CareerPage, error)
 }
 
 type SavedSearchUseCase interface {

@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package services contains the rules of each area of hirerelay, such as jobs, career pages and saved searches. A
-// service uses the repository of its area and outside clients, such as job sources. Package usecases combines the
-// services.
+// Package services contains the rules of each area of hirerelay. A service owns one thing: the tables of its area,
+// such as the jobs or the watchlist, or one outside system, such as the job sources. A service does not use another
+// service. Package usecases combines them.
 package services
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
-	"github.com/hirerelay/hirerelay/sources"
 )
 
 const (
@@ -23,24 +21,12 @@ const (
 
 var ErrNothingToUpdate = errors.New("nothing to update: give a status, a note or both")
 
-type jobRepository interface {
-	Add(ctx context.Context, job domain.Job, payload string) (int64, bool, error)
-	Matching(ctx context.Context, filter domain.JobFilter) ([]domain.Job, error)
-	CountMatching(ctx context.Context, filter domain.JobFilter) (int, error)
-	SyncCareerPage(ctx context.Context, careerPageID int64, fetched []domain.FetchedJob) (domain.CareerPageSync, error)
-	ByID(ctx context.Context, id int64) (domain.Job, error)
-	Notes(ctx context.Context, jobID int64) ([]domain.Note, error)
-	StatusChanges(ctx context.Context, jobID int64) ([]domain.StatusChange, error)
-	Update(ctx context.Context, id int64, update domain.JobUpdate) error
-}
-
 type JobService struct {
 	repository jobRepository
-	sources    []jobSource
 }
 
-func NewJobService(repository jobRepository, jobSources ...jobSource) *JobService {
-	return &JobService{repository: repository, sources: jobSources}
+func NewJobService(repository jobRepository) *JobService {
+	return &JobService{repository: repository}
 }
 
 // AddedJob is the job that Add saved or found. Created is false if the job was there already.
@@ -181,40 +167,9 @@ func (s *JobService) Update(ctx context.Context, id int64, update domain.JobUpda
 	return s.Details(ctx, id)
 }
 
-// Add saves a job that the user gives by hand. If the URL is a posting on a career page that a source reads, Add takes
-// the posting from the source and uses the fields of manual only if the career page no longer has the posting. A job
-// that is there already does not change. Add makes one request and does not retry, because the user waits for the
-// result.
-func (s *JobService) Add(ctx context.Context, manual domain.ManualJob) (AddedJob, error) {
-	if manual.Workplace != "" {
-		workplace, err := domain.ParseWorkplace(string(manual.Workplace))
-		if err != nil {
-			return AddedJob{}, err
-		}
-
-		manual.Workplace = workplace
-	}
-
-	fetched, found, err := s.postingByURL(ctx, manual)
-
-	switch {
-	case errors.Is(err, sources.ErrNotFound) && strings.TrimSpace(manual.Title) == "":
-		return AddedJob{}, fmt.Errorf("%w; to add it by hand, give its title and text", err)
-	case errors.Is(err, sources.ErrNotFound):
-		found = false
-	case err != nil:
-		return AddedJob{}, err
-	}
-
-	if !found {
-		job, err := manual.Job()
-		if err != nil {
-			return AddedJob{}, err
-		}
-
-		fetched = domain.FetchedJob{Job: job}
-	}
-
+// Add saves the job and gives it with its details. A job that is there already does not change, and Created is then
+// false.
+func (s *JobService) Add(ctx context.Context, fetched domain.FetchedJob) (AddedJob, error) {
 	id, created, err := s.repository.Add(ctx, fetched.Job, fetched.Payload)
 	if err != nil {
 		return AddedJob{}, err
@@ -223,39 +178,6 @@ func (s *JobService) Add(ctx context.Context, manual domain.ManualJob) (AddedJob
 	details, err := s.Details(ctx, id)
 
 	return AddedJob{JobDetails: details, Created: created}, err
-}
-
-// postingByURL asks the source of the URL for the posting. It returns false if no source reads the URL. A posting
-// without a company gets the company of manual or else the career page slug.
-func (s *JobService) postingByURL(ctx context.Context, manual domain.ManualJob) (domain.FetchedJob, bool, error) {
-	if strings.TrimSpace(manual.URL) == "" {
-		return domain.FetchedJob{}, false, nil
-	}
-
-	u, err := domain.CanonicalURL(manual.URL)
-	if err != nil {
-		return domain.FetchedJob{}, false, err
-	}
-
-	for _, source := range s.sources {
-		slug, id, ok := source.PostingIDFromURL(u)
-		if !ok {
-			continue
-		}
-
-		posting, err := source.Posting(ctx, slug, id)
-		if err != nil {
-			return domain.FetchedJob{}, false, err
-		}
-
-		job := jobFrom(posting)
-		job.Source = source.Info().Name
-		job.Company = cmp.Or(job.Company, strings.TrimSpace(manual.Company), slug)
-
-		return domain.FetchedJob{Job: job, Payload: string(posting.Payload)}, true, nil
-	}
-
-	return domain.FetchedJob{}, false, nil
 }
 
 // statusesOrActive parses the statuses. No statuses give the active statuses, that is, all except dismissed.

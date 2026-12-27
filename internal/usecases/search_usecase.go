@@ -41,6 +41,7 @@ func DefaultFetchPolicy() FetchPolicy {
 
 type SearchUseCase struct {
 	watchlistService   watchlistService
+	sourceService      sourceService
 	jobService         jobService
 	savedSearchService savedSearchService
 	policy             FetchPolicy
@@ -50,6 +51,7 @@ type SearchUseCase struct {
 // NewSearchUseCase uses at least one worker and one attempt, whatever the policy says.
 func NewSearchUseCase(
 	watchlistService watchlistService,
+	sourceService sourceService,
 	jobService jobService,
 	savedSearchService savedSearchService,
 	policy FetchPolicy,
@@ -60,6 +62,7 @@ func NewSearchUseCase(
 
 	return &SearchUseCase{
 		watchlistService:   watchlistService,
+		sourceService:      sourceService,
 		jobService:         jobService,
 		savedSearchService: savedSearchService,
 		policy:             policy,
@@ -177,7 +180,7 @@ func (u *SearchUseCase) syncCareerPage(
 
 func (u *SearchUseCase) fetchWithRetry(ctx context.Context, careerPage domain.CareerPage) ([]domain.FetchedJob, error) {
 	fetch := func() ([]domain.FetchedJob, error) {
-		fetched, err := u.watchlistService.Fetch(ctx, careerPage)
+		fetched, err := u.sourceService.Postings(ctx, careerPage)
 		return fetched, retryDecision(err)
 	}
 
