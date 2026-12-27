@@ -49,14 +49,22 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	repository := repositories.NewJobRepository(database)
 	boardRepository := repositories.NewBoardRepository(database)
 	jobService := services.NewJobService(repository)
+	watchlistService := services.NewWatchlistService(boardRepository)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
+	savedSearchUseCase := usecases.NewSavedSearchUseCase(savedSearchService, jobService)
 	registry := tools.New(
 		jobService,
 		usecases.NewJobUseCase(jobService, savedSearchService),
-		services.NewWatchlistService(boardRepository),
-		services.NewSearchService(boardRepository, repository, services.DefaultFetchPolicy(), logger),
+		watchlistService,
+		usecases.NewSearchUseCase(
+			watchlistService,
+			jobService,
+			savedSearchService,
+			usecases.DefaultFetchPolicy(),
+			logger,
+		),
 		savedSearchService,
-		usecases.NewSavedSearchUseCase(savedSearchService, jobService),
+		savedSearchUseCase,
 	)
 	server := mcp.NewServer(logger, "test", registry)
 	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()

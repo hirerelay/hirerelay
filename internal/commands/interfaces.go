@@ -34,8 +34,8 @@ type WatchlistService interface {
 	Boards(ctx context.Context) ([]domain.Board, error)
 }
 
-type SearchService interface {
-	Run(ctx context.Context) (services.SearchReport, error)
+type SearchUseCase interface {
+	Run(ctx context.Context) (usecases.SearchReport, error)
 }
 
 type SavedSearchService interface {
@@ -48,7 +48,7 @@ type JobUseCase interface {
 }
 
 type SavedSearchUseCase interface {
-	Summaries(ctx context.Context) ([]usecases.SearchSummary, error)
+	Summaries(ctx context.Context) ([]domain.SearchSummary, error)
 }
 
 type HarnessConnector interface {

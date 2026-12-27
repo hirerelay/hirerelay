@@ -4,17 +4,9 @@ package usecases
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
 )
-
-// SearchSummary is a saved search and the number of its jobs with the status new, that is, the jobs that the user did
-// not look at yet.
-type SearchSummary struct {
-	Search domain.SavedSearch
-	New    int
-}
 
 type SavedSearchUseCase struct {
 	savedSearchService savedSearchService
@@ -26,24 +18,22 @@ func NewSavedSearchUseCase(savedSearchService savedSearchService, jobService job
 }
 
 // Summaries returns the saved searches ordered by name, each with the number of its new jobs.
-func (u *SavedSearchUseCase) Summaries(ctx context.Context) ([]SearchSummary, error) {
+func (u *SavedSearchUseCase) Summaries(ctx context.Context) ([]domain.SearchSummary, error) {
 	searches, err := u.savedSearchService.All(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	summaries := make([]SearchSummary, len(searches))
+	return u.jobService.SearchSummaries(ctx, searches)
+}
 
-	for i, search := range searches {
-		newJobs := domain.JobFilter{Statuses: []domain.JobStatus{domain.StatusNew}, Criteria: search.Criteria}
-
-		count, err := u.jobService.Count(ctx, newJobs)
-		if err != nil {
-			return nil, fmt.Errorf("saved search %q: %w", search.Name, err)
-		}
-
-		summaries[i] = SearchSummary{Search: search, New: count}
+// Remove deletes the saved search with the name and returns the summaries of the searches that stay. A front end that
+// shows the list after the change, such as the agent tool delete_search, then needs no second call. The jobs stay. If
+// no search has the name, the error gives the names of the saved searches.
+func (u *SavedSearchUseCase) Remove(ctx context.Context, name string) ([]domain.SearchSummary, error) {
+	if err := u.savedSearchService.Remove(ctx, name); err != nil {
+		return nil, err
 	}
 
-	return summaries, nil
+	return u.Summaries(ctx)
 }

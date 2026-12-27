@@ -5,42 +5,21 @@ package services_test
 import (
 	"errors"
 	"fmt"
-	"log/slog"
-	"path/filepath"
 	"testing"
 
-	"github.com/hirerelay/hirerelay/internal/db"
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/testsupport"
 )
 
 func newService(t *testing.T) (*services.JobService, *repositories.JobRepository) {
 	t.Helper()
 
-	database := openDatabase(t)
+	database := testsupport.OpenDatabase(t)
 	repository := repositories.NewJobRepository(database)
 
 	return services.NewJobService(repository), repository
-}
-
-func openDatabase(t *testing.T) *db.Database {
-	t.Helper()
-
-	dbPath := filepath.Join(t.TempDir(), "hirerelay.db")
-
-	database, err := db.Open(t.Context(), slog.New(slog.DiscardHandler), dbPath)
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close database: %v", err)
-		}
-	})
-
-	return database
 }
 
 func addJobs(t *testing.T, repository *repositories.JobRepository, count int) []int64 {
@@ -235,6 +214,37 @@ func TestJobs_Update(t *testing.T) {
 		_, err := jobService.Update(t.Context(), 42, domain.JobUpdate{Note: "x"})
 		if !errors.Is(err, repositories.ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
+		}
+	})
+}
+
+func TestJobs_SearchSummaries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("counts only the new jobs of each search, in the order of the searches", func(t *testing.T) {
+		t.Parallel()
+
+		jobService, repository := newService(t)
+		ids := addJobs(t, repository, 3)
+
+		_, err := jobService.Update(t.Context(), ids[0], domain.JobUpdate{Status: domain.StatusApplied})
+		if err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+
+		searches := []domain.SavedSearch{
+			{Name: "without 2", Criteria: domain.JobCriteria{Exclusions: []string{"2"}}},
+			{Name: "go", Criteria: domain.JobCriteria{Titles: []string{"go developer"}}},
+		}
+
+		summaries, err := jobService.SearchSummaries(t.Context(), searches)
+		if err != nil || len(summaries) != 2 {
+			t.Fatalf("SearchSummaries = %+v, %v; want 2 summaries", summaries, err)
+		}
+
+		if summaries[0].Search.Name != "without 2" || summaries[0].New != 1 ||
+			summaries[1].Search.Name != "go" || summaries[1].New != 2 {
+			t.Errorf("SearchSummaries = %+v; want without 2 with 1 new, then go with 2 new", summaries)
 		}
 	})
 }

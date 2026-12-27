@@ -22,13 +22,12 @@ type WatchlistService interface {
 	Boards(ctx context.Context) ([]domain.Board, error)
 }
 
-type SearchService interface {
-	Run(ctx context.Context) (services.SearchReport, error)
+type SearchUseCase interface {
+	Run(ctx context.Context) (usecases.SearchReport, error)
 }
 
 type SavedSearchService interface {
 	Save(ctx context.Context, name string, criteria domain.JobCriteria) (domain.SavedSearch, bool, error)
-	Remove(ctx context.Context, name string) error
 }
 
 type JobUseCase interface {
@@ -36,5 +35,6 @@ type JobUseCase interface {
 }
 
 type SavedSearchUseCase interface {
-	Summaries(ctx context.Context) ([]usecases.SearchSummary, error)
+	Summaries(ctx context.Context) ([]domain.SearchSummary, error)
+	Remove(ctx context.Context, name string) ([]domain.SearchSummary, error)
 }

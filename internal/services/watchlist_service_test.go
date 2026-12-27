@@ -4,21 +4,24 @@ package services_test
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/testsupport"
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-func newWatchlistService(t *testing.T) (*services.WatchlistService, *fakeSource) {
+func newWatchlistService(t *testing.T) (*services.WatchlistService, *testsupport.FakeSource) {
 	t.Helper()
 
-	source := newFakeSource()
-	source.addBoard("acme", "Acme")
+	source := testsupport.NewFakeSource()
+	source.AddBoard("acme", "Acme")
 
-	return services.NewWatchlistService(repositories.NewBoardRepository(openDatabase(t)), source), source
+	return services.NewWatchlistService(repositories.NewBoardRepository(testsupport.OpenDatabase(t)), source), source
 }
 
 func TestWatchlistService_Add(t *testing.T) {
@@ -51,7 +54,7 @@ func TestWatchlistService_Add(t *testing.T) {
 		t.Parallel()
 
 		watchlistService, source := newWatchlistService(t)
-		source.addBoard("nameless", "")
+		source.AddBoard("nameless", "")
 
 		board, err := watchlistService.Add(t.Context(), "fake:nameless")
 		if err != nil || board.Company != "nameless" {
@@ -110,4 +113,72 @@ func TestWatchlistService_Remove(t *testing.T) {
 	if err := watchlistService.Remove(t.Context(), board.ID); !errors.Is(err, repositories.ErrNotFound) {
 		t.Fatalf("second remove: err = %v, want ErrNotFound", err)
 	}
+}
+
+func TestWatchlistService_Fetch(t *testing.T) {
+	t.Parallel()
+
+	t.Run("gives the postings as jobs of the board", func(t *testing.T) {
+		t.Parallel()
+
+		watchlistService, source := newWatchlistService(t)
+		withCompany := testsupport.FakePosting("2", "Designer")
+		withCompany.Company = "Acme Labs"
+		source.AddBoard("acme", "Acme", testsupport.FakePosting("1", "Go Developer"), withCompany)
+
+		board, err := watchlistService.Add(t.Context(), "fake:acme")
+		if err != nil {
+			t.Fatalf("add: %v", err)
+		}
+
+		fetched, err := watchlistService.Fetch(t.Context(), board)
+		if err != nil || len(fetched) != 2 {
+			t.Fatalf("Fetch = %+v, %v; want 2 jobs", fetched, err)
+		}
+
+		first, second := fetched[0].Job, fetched[1].Job
+		isOfBoard := first.Source == "fake" && first.Company == "Acme" && first.Workplace == domain.WorkplaceRemote &&
+			second.Company == "Acme Labs" && fetched[0].Payload == `{"id":1}`
+		if !isOfBoard {
+			t.Fatalf("fetched = %+v, want the jobs of board fake:acme", fetched)
+		}
+	})
+
+	t.Run("makes one attempt and gives the error of the source as it is", func(t *testing.T) {
+		t.Parallel()
+
+		watchlistService, source := newWatchlistService(t)
+
+		board, err := watchlistService.Add(t.Context(), "fake:acme")
+		if err != nil {
+			t.Fatalf("add: %v", err)
+		}
+
+		unavailable := &sources.StatusError{Status: http.StatusServiceUnavailable}
+		source.FailFor("acme", unavailable, 1)
+
+		var statusErr *sources.StatusError
+		if _, err := watchlistService.Fetch(t.Context(), board); !errors.As(err, &statusErr) {
+			t.Fatalf("Fetch: err = %v, want the status error of the source", err)
+		}
+
+		if calls := source.PostingCalls("acme"); calls != 1 {
+			t.Fatalf("calls = %d, want 1", calls)
+		}
+	})
+
+	t.Run("a board of an unknown source gives an error", func(t *testing.T) {
+		t.Parallel()
+
+		watchlistService, _ := newWatchlistService(t)
+		board := domain.Board{Source: "workday", Slug: "acme"}
+
+		if _, err := watchlistService.Fetch(
+			t.Context(),
+			board,
+		); err == nil ||
+			!strings.Contains(err.Error(), "workday") {
+			t.Fatalf("Fetch: err = %v, want an error that names the source", err)
+		}
+	})
 }
