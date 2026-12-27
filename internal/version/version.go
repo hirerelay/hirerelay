@@ -35,7 +35,7 @@ func String() string {
 	return Version
 }
 
-// UserAgent names hirerelay, its version and its homepage, so that a job board can see who sends the requests.
+// UserAgent names hirerelay, its version and its homepage, so that a career page can see who sends the requests.
 func UserAgent() string {
 	return "hirerelay/" + String() + " (+https://github.com/hirerelay/hirerelay)"
 }

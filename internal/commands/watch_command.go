@@ -11,13 +11,13 @@ import (
 )
 
 var (
-	ErrNoAddress = errors.New("give the URL of a job board or source:slug: hirerelay watch add <address>")
-	ErrNoBoardID = errors.New("give the board ID from hirerelay watch: hirerelay watch remove <id>")
+	ErrNoAddress      = errors.New("give the URL of a career page or source:slug: hirerelay watch add <address>")
+	ErrNoCareerPageID = errors.New("give the career page ID from hirerelay watch: hirerelay watch remove <id>")
 )
 
-const watchHint = "Add a company by the URL of its Greenhouse, Lever or Ashby job board: hirerelay watch add <URL>"
+const watchHint = "Add a company by the URL of its Greenhouse, Lever or Ashby career page: hirerelay watch add <URL>"
 
-// WatchlistCommand shows the boards on the watchlist and the result of their last search.
+// WatchlistCommand shows the career pages on the watchlist and the result of their last search.
 type WatchlistCommand struct {
 	watchlistService WatchlistService
 	out              io.Writer
@@ -28,33 +28,33 @@ func NewWatchlistCommand(watchlistService WatchlistService, out io.Writer) *Watc
 }
 
 func (c *WatchlistCommand) Run(ctx context.Context) error {
-	boards, err := c.watchlistService.Boards(ctx)
+	careerPages, err := c.watchlistService.CareerPages(ctx)
 	if err != nil {
 		return err
 	}
 
 	p := &printer{out: c.out}
 
-	if len(boards) == 0 {
+	if len(careerPages) == 0 {
 		p.printf("The watchlist is empty. %s\n", watchHint)
 		return p.err
 	}
 
 	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
 	tableRows := &printer{out: table}
-	tableRows.printf("ID\tBOARD\tCOMPANY\tLAST SEARCH\n")
+	tableRows.printf("ID\tCAREER PAGE\tCOMPANY\tLAST SEARCH\n")
 
-	for _, board := range boards {
+	for _, careerPage := range careerPages {
 		lastSearch := "not yet"
 
 		switch {
-		case board.FetchError != "":
-			lastSearch = "failed: " + singleLine(board.FetchError)
-		case !board.FetchedAt.IsZero():
-			lastSearch = formatTime(board.FetchedAt)
+		case careerPage.FetchError != "":
+			lastSearch = "failed: " + singleLine(careerPage.FetchError)
+		case !careerPage.FetchedAt.IsZero():
+			lastSearch = formatTime(careerPage.FetchedAt)
 		}
 
-		tableRows.printf("%d\t%s\t%s\t%s\n", board.ID, board, singleLine(board.Company), lastSearch)
+		tableRows.printf("%d\t%s\t%s\t%s\n", careerPage.ID, careerPage, singleLine(careerPage.Company), lastSearch)
 	}
 
 	if tableRows.err != nil {
@@ -64,15 +64,15 @@ func (c *WatchlistCommand) Run(ctx context.Context) error {
 	return table.Flush()
 }
 
-// WatchCommand adds boards to the watchlist. If one address fails, WatchCommand adds the others and then returns the
-// errors.
+// WatchCommand adds career pages to the watchlist. If one address fails, WatchCommand adds the others and then returns
+// the errors.
 type WatchCommand struct {
-	watchlistService WatchlistService
+	watchlistUseCase WatchlistUseCase
 	out              io.Writer
 }
 
-func NewWatchCommand(watchlistService WatchlistService, out io.Writer) *WatchCommand {
-	return &WatchCommand{watchlistService: watchlistService, out: out}
+func NewWatchCommand(watchlistUseCase WatchlistUseCase, out io.Writer) *WatchCommand {
+	return &WatchCommand{watchlistUseCase: watchlistUseCase, out: out}
 }
 
 func (c *WatchCommand) Run(ctx context.Context, addresses []string) error {
@@ -85,13 +85,13 @@ func (c *WatchCommand) Run(ctx context.Context, addresses []string) error {
 	var failures []error
 
 	for _, address := range addresses {
-		board, err := c.watchlistService.Add(ctx, address)
+		careerPage, err := c.watchlistUseCase.Add(ctx, address)
 		if err != nil {
 			failures = append(failures, err)
 			continue
 		}
 
-		p.printf("Watching %s (%s), board %d\n", singleLine(board.Company), board, board.ID)
+		p.printf("Watching %s (%s), career page %d\n", singleLine(careerPage.Company), careerPage, careerPage.ID)
 	}
 
 	if p.err != nil {
@@ -101,7 +101,7 @@ func (c *WatchCommand) Run(ctx context.Context, addresses []string) error {
 	return errors.Join(failures...)
 }
 
-// UnwatchCommand removes a board from the watchlist. The saved jobs of the board stay.
+// UnwatchCommand removes a career page from the watchlist. The saved jobs of the career page stay.
 type UnwatchCommand struct {
 	watchlistService WatchlistService
 	out              io.Writer
@@ -113,14 +113,14 @@ func NewUnwatchCommand(watchlistService WatchlistService, out io.Writer) *Unwatc
 
 func (c *UnwatchCommand) Run(ctx context.Context, id int64) error {
 	if id <= 0 {
-		return ErrNoBoardID
+		return ErrNoCareerPageID
 	}
 
 	if err := c.watchlistService.Remove(ctx, id); err != nil {
 		return err
 	}
 
-	_, err := fmt.Fprintf(c.out, "Stopped watching board %d. Its saved jobs stay.\n", id)
+	_, err := fmt.Fprintf(c.out, "Stopped watching career page %d. Its saved jobs stay.\n", id)
 
 	return err
 }

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// ErrNotFound tells that the source has no board with the slug.
+// ErrNotFound tells that the source has no career page with the slug.
 var ErrNotFound = errors.New("not found")
 
 // StatusError tells that the server answered with a status that the source cannot use. RetryAfter is the delay that
@@ -44,14 +44,14 @@ func StatusErrorFrom(response *http.Response) *StatusError {
 	return statusErr
 }
 
-// Kind tells how a source finds postings: a board has the postings of one company, an aggregator finds postings of
-// many companies for a query, and a page is one URL.
+// Kind tells what a source gives: the postings of the career page of one company, the postings of many companies that
+// an aggregator finds for a query, or one posting from its URL.
 type Kind string
 
 const (
-	KindBoard      Kind = "board"
+	KindCareerPage Kind = "career_page"
 	KindAggregator Kind = "aggregator"
-	KindPage       Kind = "page"
+	KindPosting    Kind = "posting"
 )
 
 type Info struct {
@@ -68,9 +68,9 @@ const (
 	WorkplaceUnknown Workplace = "unknown"
 )
 
-// Board is the job board of one company on an applicant tracking system. The slug identifies the board in the URLs of
-// the system.
-type Board struct {
+// CareerPage is the career page of one company on an applicant tracking system. The slug identifies the career page in
+// the URLs of the system.
+type CareerPage struct {
 	Slug    string
 	Company string
 }
@@ -90,7 +90,7 @@ type Posting struct {
 }
 
 // WorkplaceFromLocation finds "hybrid" or "remote" in a location such as "Berlin or Remote". If the location has
-// neither word, the workplace is unknown, because many boards do not mark on-site jobs.
+// neither word, the workplace is unknown, because many career pages do not mark on-site jobs.
 func WorkplaceFromLocation(location string) Workplace {
 	location = strings.ToLower(location)
 

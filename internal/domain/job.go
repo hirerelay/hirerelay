@@ -102,7 +102,7 @@ type Job struct {
 	StatusChangedAt time.Time
 }
 
-// Closed tells that the posting was missing from a complete fetch of its board.
+// Closed tells that the posting was missing from a complete fetch of its career page.
 func (j Job) Closed() bool {
 	return !j.ClosedAt.IsZero()
 }

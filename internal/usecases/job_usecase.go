@@ -6,19 +6,69 @@ package usecases
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/sources"
 )
 
 type JobUseCase struct {
 	jobService         jobService
 	savedSearchService savedSearchService
+	sourceService      sourceService
 }
 
-func NewJobUseCase(jobService jobService, savedSearchService savedSearchService) *JobUseCase {
-	return &JobUseCase{jobService: jobService, savedSearchService: savedSearchService}
+func NewJobUseCase(
+	jobService jobService, savedSearchService savedSearchService, sourceService sourceService,
+) *JobUseCase {
+	return &JobUseCase{jobService: jobService, savedSearchService: savedSearchService, sourceService: sourceService}
+}
+
+// Add saves a job that the user gives by hand. If a source reads the URL, Add takes the posting from the source and
+// uses the fields of manual only if the career page no longer has the posting. A job that is there already does not
+// change. Add makes one request and does not retry, because the user waits for the result.
+func (u *JobUseCase) Add(ctx context.Context, manual domain.ManualJob) (services.AddedJob, error) {
+	if manual.Workplace != "" {
+		workplace, err := domain.ParseWorkplace(string(manual.Workplace))
+		if err != nil {
+			return services.AddedJob{}, err
+		}
+
+		manual.Workplace = workplace
+	}
+
+	var (
+		fetched domain.FetchedJob
+		found   bool
+		err     error
+	)
+
+	if strings.TrimSpace(manual.URL) != "" {
+		fetched, found, err = u.sourceService.Posting(ctx, manual.URL, manual.Company)
+	}
+
+	switch {
+	case errors.Is(err, sources.ErrNotFound) && strings.TrimSpace(manual.Title) == "":
+		return services.AddedJob{}, fmt.Errorf("%w; to add it by hand, give its title and text", err)
+	case errors.Is(err, sources.ErrNotFound):
+		found = false
+	case err != nil:
+		return services.AddedJob{}, err
+	}
+
+	if !found {
+		job, err := manual.Job()
+		if err != nil {
+			return services.AddedJob{}, err
+		}
+
+		fetched = domain.FetchedJob{Job: job}
+	}
+
+	return u.jobService.Add(ctx, fetched)
 }
 
 // Matching returns one page of the jobs that match the filter. If searchName is not empty, the conditions of the saved

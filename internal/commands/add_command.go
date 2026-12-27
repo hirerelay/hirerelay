@@ -19,13 +19,13 @@ var ErrNoJobInput = errors.New("give the URL of a posting, or its title and text
 
 // AddCommand saves a job that the user gives by hand and shows it.
 type AddCommand struct {
-	jobService JobService
+	jobUseCase JobUseCase
 	in         io.Reader
 	out        io.Writer
 }
 
-func NewAddCommand(jobService JobService, in io.Reader, out io.Writer) *AddCommand {
-	return &AddCommand{jobService: jobService, in: in, out: out}
+func NewAddCommand(jobUseCase JobUseCase, in io.Reader, out io.Writer) *AddCommand {
+	return &AddCommand{jobUseCase: jobUseCase, in: in, out: out}
 }
 
 func (c *AddCommand) Run(ctx context.Context, manual domain.ManualJob) error {
@@ -42,7 +42,7 @@ func (c *AddCommand) Run(ctx context.Context, manual domain.ManualJob) error {
 		manual.Description = string(text)
 	}
 
-	added, err := c.jobService.Add(ctx, manual)
+	added, err := c.jobUseCase.Add(ctx, manual)
 	if errors.Is(err, domain.ErrNoJobTitle) {
 		return fmt.Errorf("%w: hirerelay cannot read this site, so give --title, and the text with "+
 			"--description - < posting.txt", err)

@@ -27,7 +27,7 @@ import (
 	"github.com/hirerelay/hirerelay/sources/lever"
 )
 
-// requestTimeout limits one HTTP request with its response body. The largest job boards send about 6 MB.
+// requestTimeout limits one HTTP request with its response body. The largest career pages send about 6 MB.
 const requestTimeout = time.Minute
 
 // ResourceProvider makes the parts of one run when a command asks for them. The repositories, the services and the
@@ -47,12 +47,14 @@ type ResourceProvider struct {
 	ashbySource      *ashby.Source
 
 	jobRepository         *repositories.JobRepository
-	boardRepository       *repositories.BoardRepository
+	careerPageRepository  *repositories.CareerPageRepository
 	savedSearchRepository *repositories.SavedSearchRepository
+	sourceService         *services.SourceService
 	jobService            *services.JobService
 	watchlistService      *services.WatchlistService
 	savedSearchService    *services.SavedSearchService
 	jobUseCase            *usecases.JobUseCase
+	watchlistUseCase      *usecases.WatchlistUseCase
 	savedSearchUseCase    *usecases.SavedSearchUseCase
 	searchUseCase         *usecases.SearchUseCase
 	mcpServer             *mcpsdk.Server
@@ -144,23 +146,30 @@ func (rp *ResourceProvider) AshbySource() *ashby.Source {
 	return rp.ashbySource
 }
 
-func (rp *ResourceProvider) BoardRepository() *repositories.BoardRepository {
-	if rp.boardRepository == nil {
-		rp.boardRepository = repositories.NewBoardRepository(rp.database)
-	}
-
-	return rp.boardRepository
-}
-
-func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
-	if rp.watchlistService == nil {
-		rp.watchlistService = services.NewWatchlistService(
-			rp.BoardRepository(),
+func (rp *ResourceProvider) SourceService() *services.SourceService {
+	if rp.sourceService == nil {
+		rp.sourceService = services.NewSourceService(
 			rp.GreenhouseSource(),
 			rp.LeverSource(),
 			rp.LeverEUSource(),
 			rp.AshbySource(),
 		)
+	}
+
+	return rp.sourceService
+}
+
+func (rp *ResourceProvider) CareerPageRepository() *repositories.CareerPageRepository {
+	if rp.careerPageRepository == nil {
+		rp.careerPageRepository = repositories.NewCareerPageRepository(rp.database)
+	}
+
+	return rp.careerPageRepository
+}
+
+func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
+	if rp.watchlistService == nil {
+		rp.watchlistService = services.NewWatchlistService(rp.CareerPageRepository())
 	}
 
 	return rp.watchlistService
@@ -176,13 +185,7 @@ func (rp *ResourceProvider) JobRepository() *repositories.JobRepository {
 
 func (rp *ResourceProvider) JobService() *services.JobService {
 	if rp.jobService == nil {
-		rp.jobService = services.NewJobService(
-			rp.JobRepository(),
-			rp.GreenhouseSource(),
-			rp.LeverSource(),
-			rp.LeverEUSource(),
-			rp.AshbySource(),
-		)
+		rp.jobService = services.NewJobService(rp.JobRepository())
 	}
 
 	return rp.jobService
@@ -206,10 +209,18 @@ func (rp *ResourceProvider) SavedSearchService() *services.SavedSearchService {
 
 func (rp *ResourceProvider) JobUseCase() *usecases.JobUseCase {
 	if rp.jobUseCase == nil {
-		rp.jobUseCase = usecases.NewJobUseCase(rp.JobService(), rp.SavedSearchService())
+		rp.jobUseCase = usecases.NewJobUseCase(rp.JobService(), rp.SavedSearchService(), rp.SourceService())
 	}
 
 	return rp.jobUseCase
+}
+
+func (rp *ResourceProvider) WatchlistUseCase() *usecases.WatchlistUseCase {
+	if rp.watchlistUseCase == nil {
+		rp.watchlistUseCase = usecases.NewWatchlistUseCase(rp.SourceService(), rp.WatchlistService())
+	}
+
+	return rp.watchlistUseCase
 }
 
 func (rp *ResourceProvider) SavedSearchUseCase() *usecases.SavedSearchUseCase {
@@ -224,6 +235,7 @@ func (rp *ResourceProvider) SearchUseCase() *usecases.SearchUseCase {
 	if rp.searchUseCase == nil {
 		rp.searchUseCase = usecases.NewSearchUseCase(
 			rp.WatchlistService(),
+			rp.SourceService(),
 			rp.JobService(),
 			rp.SavedSearchService(),
 			usecases.DefaultFetchPolicy(),
@@ -240,6 +252,7 @@ func (rp *ResourceProvider) MCPServer() *mcpsdk.Server {
 			rp.JobService(),
 			rp.JobUseCase(),
 			rp.WatchlistService(),
+			rp.WatchlistUseCase(),
 			rp.SearchUseCase(),
 			rp.SavedSearchService(),
 			rp.SavedSearchUseCase(),
@@ -301,7 +314,7 @@ func (rp *ResourceProvider) WatchlistCommand() *commands.WatchlistCommand {
 
 func (rp *ResourceProvider) WatchCommand() *commands.WatchCommand {
 	if rp.watchCommand == nil {
-		rp.watchCommand = commands.NewWatchCommand(rp.WatchlistService(), rp.stdout)
+		rp.watchCommand = commands.NewWatchCommand(rp.WatchlistUseCase(), rp.stdout)
 	}
 
 	return rp.watchCommand
@@ -317,7 +330,7 @@ func (rp *ResourceProvider) UnwatchCommand() *commands.UnwatchCommand {
 
 func (rp *ResourceProvider) AddCommand() *commands.AddCommand {
 	if rp.addCommand == nil {
-		rp.addCommand = commands.NewAddCommand(rp.JobService(), rp.stdin, rp.stdout)
+		rp.addCommand = commands.NewAddCommand(rp.JobUseCase(), rp.stdin, rp.stdout)
 	}
 
 	return rp.addCommand

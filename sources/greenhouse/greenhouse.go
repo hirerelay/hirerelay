@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package greenhouse reads the public job boards of Greenhouse, an applicant tracking system. The Job Board API needs
+// Package greenhouse reads the public career pages on Greenhouse, an applicant tracking system. The Job Board API needs
 // no key.
 package greenhouse
 
@@ -51,45 +51,45 @@ func New(client *http.Client, baseURL, userAgent string) *Source {
 }
 
 func (s *Source) Info() sources.Info {
-	return sources.Info{Name: Name, Kind: sources.KindBoard}
+	return sources.Info{Name: Name, Kind: sources.KindCareerPage}
 }
 
-// Board returns sources.ErrNotFound if Greenhouse has no board with the slug, and a *sources.StatusError for another
-// status that is not 200.
-func (s *Source) Board(ctx context.Context, slug string) (sources.Board, error) {
-	var board struct {
+// CareerPage returns sources.ErrNotFound if Greenhouse has no career page with the slug, and a *sources.StatusError for
+// another status that is not 200.
+func (s *Source) CareerPage(ctx context.Context, slug string) (sources.CareerPage, error) {
+	var careerPage struct {
 		Name string `json:"name"`
 	}
 
-	if err := s.get(ctx, slug, "", &board); err != nil {
-		return sources.Board{}, err
+	if err := s.get(ctx, slug, "", &careerPage); err != nil {
+		return sources.CareerPage{}, err
 	}
 
-	return sources.Board{Slug: slug, Company: board.Name}, nil
+	return sources.CareerPage{Slug: slug, Company: careerPage.Name}, nil
 }
 
-// Postings returns all open postings of the board. It returns the same errors as Board. If Postings cannot read one
-// posting, it returns an error and no postings, so that the caller does not take a
-// partial list for the complete one.
+// Postings returns all open postings of the career page. It returns the same errors as CareerPage. If Postings cannot
+// read one posting, it returns an error and no postings, so that the caller does not take a partial list for the
+// complete one.
 func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, error) {
-	var board struct {
+	var careerPage struct {
 		Jobs *[]json.RawMessage `json:"jobs"`
 	}
 
-	if err := s.get(ctx, slug, "/jobs?content=true", &board); err != nil {
+	if err := s.get(ctx, slug, "/jobs?content=true", &careerPage); err != nil {
 		return nil, err
 	}
 
-	if board.Jobs == nil {
-		return nil, boardError(slug, errNoJobsList)
+	if careerPage.Jobs == nil {
+		return nil, careerPageError(slug, errNoJobsList)
 	}
 
-	postings := make([]sources.Posting, 0, len(*board.Jobs))
+	postings := make([]sources.Posting, 0, len(*careerPage.Jobs))
 
-	for _, payload := range *board.Jobs {
+	for _, payload := range *careerPage.Jobs {
 		posting, err := postingFrom(payload)
 		if err != nil {
-			return nil, boardError(slug, err)
+			return nil, careerPageError(slug, err)
 		}
 
 		postings = append(postings, posting)
@@ -98,18 +98,18 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	return postings, nil
 }
 
-// Posting returns one open posting of the board. It returns sources.ErrNotFound if the board does not have the posting,
-// and the same errors as Board for the board.
+// Posting returns one open posting of the career page. It returns sources.ErrNotFound if the career page does not have
+// the posting, and the same errors as CareerPage for the career page.
 func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting, error) {
 	if !postingIDPattern.MatchString(id) {
-		return sources.Posting{}, boardError(slug, errInvalidPostingID)
+		return sources.Posting{}, careerPageError(slug, errInvalidPostingID)
 	}
 
 	var payload json.RawMessage
 
 	err := s.get(ctx, slug, "/jobs/"+id, &payload)
 	if errors.Is(err, sources.ErrNotFound) {
-		return sources.Posting{}, boardError(slug, fmt.Errorf("job %s: %w", id, sources.ErrNotFound))
+		return sources.Posting{}, careerPageError(slug, fmt.Errorf("job %s: %w", id, sources.ErrNotFound))
 	}
 
 	if err != nil {
@@ -118,14 +118,14 @@ func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting,
 
 	posting, err := postingFrom(payload)
 	if err != nil {
-		return sources.Posting{}, boardError(slug, err)
+		return sources.Posting{}, careerPageError(slug, err)
 	}
 
 	return posting, nil
 }
 
-// PostingIDFromURL finds the board slug and the posting ID in the URL of a job on a Greenhouse board, of its embedded
-// application form, or of the Job Board API.
+// PostingIDFromURL finds the career page slug and the posting ID in the URL of a job on a Greenhouse career page, of
+// its embedded application form, or of the Job Board API.
 func (s *Source) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
 	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
 
@@ -146,7 +146,8 @@ func (s *Source) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
 	return slug, id, slugPattern.MatchString(slug) && postingIDPattern.MatchString(id)
 }
 
-// SlugFromURL finds the board slug in the URL of a Greenhouse board, of a job on it, or of the Job Board API.
+// SlugFromURL finds the career page slug in the URL of a Greenhouse career page, of a job on it, or of the Job Board
+// API.
 func (s *Source) SlugFromURL(u *url.URL) (string, bool) {
 	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
 
@@ -169,18 +170,18 @@ func (s *Source) SlugFromURL(u *url.URL) (string, bool) {
 
 func (s *Source) get(ctx context.Context, slug, path string, target any) error {
 	if !slugPattern.MatchString(slug) {
-		return boardError(slug, errInvalidSlug)
+		return careerPageError(slug, errInvalidSlug)
 	}
 
 	if err := httpjson.Get(ctx, s.client, s.baseURL+"/"+slug+path, s.userAgent, target); err != nil {
-		return boardError(slug, err)
+		return careerPageError(slug, err)
 	}
 
 	return nil
 }
 
 // publishedAt gives the zero time for a missing date and for a date that is not RFC 3339, because one bad date must not
-// drop the job or the board.
+// drop the job or the career page.
 func publishedAt(value string) time.Time {
 	at, err := time.Parse(time.RFC3339, value)
 	if err != nil {
@@ -190,8 +191,8 @@ func publishedAt(value string) time.Time {
 	return at
 }
 
-func boardError(slug string, err error) error {
-	return fmt.Errorf("greenhouse board %q: %w", slug, err)
+func careerPageError(slug string, err error) error {
+	return fmt.Errorf("greenhouse career page %q: %w", slug, err)
 }
 
 type jobPayload struct {

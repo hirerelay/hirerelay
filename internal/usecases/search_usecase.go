@@ -17,10 +17,10 @@ import (
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-// FetchPolicy tells how a search reads the boards. Workers is the number of boards that the search reads at the same
-// time. Attempts counts the first attempt too. The pause before the second attempt is about FirstDelay, and each next
-// pause is Multiplier times longer, with a random change of up to 50% so that the workers do not retry together.
-// MaxRetryTime limits all retries of one board.
+// FetchPolicy tells how a search reads the career pages. Workers is the number of career pages that the search reads at
+// the same time. Attempts counts the first attempt too. The pause before the second attempt is about FirstDelay, and
+// each next pause is Multiplier times longer, with a random change of up to 50% so that the workers do not retry
+// together. MaxRetryTime limits all retries of one career page.
 type FetchPolicy struct {
 	Workers      int
 	Attempts     uint
@@ -41,6 +41,7 @@ func DefaultFetchPolicy() FetchPolicy {
 
 type SearchUseCase struct {
 	watchlistService   watchlistService
+	sourceService      sourceService
 	jobService         jobService
 	savedSearchService savedSearchService
 	policy             FetchPolicy
@@ -50,6 +51,7 @@ type SearchUseCase struct {
 // NewSearchUseCase uses at least one worker and one attempt, whatever the policy says.
 func NewSearchUseCase(
 	watchlistService watchlistService,
+	sourceService sourceService,
 	jobService jobService,
 	savedSearchService savedSearchService,
 	policy FetchPolicy,
@@ -60,6 +62,7 @@ func NewSearchUseCase(
 
 	return &SearchUseCase{
 		watchlistService:   watchlistService,
+		sourceService:      sourceService,
 		jobService:         jobService,
 		savedSearchService: savedSearchService,
 		policy:             policy,
@@ -67,23 +70,24 @@ func NewSearchUseCase(
 	}
 }
 
-// BoardResult tells what a search found on one board. If Err is not nil, the search saved nothing from the board.
-type BoardResult struct {
-	Board domain.Board
-	Sync  domain.BoardSync
-	Err   error
+// CareerPageResult tells what a search found on one career page. If Err is not nil, the search saved nothing from the
+// career page.
+type CareerPageResult struct {
+	CareerPage domain.CareerPage
+	Sync       domain.CareerPageSync
+	Err        error
 }
 
-// SearchReport tells what a search found on each board, and how many new jobs each saved search has after it.
+// SearchReport tells what a search found on each career page, and how many new jobs each saved search has after it.
 type SearchReport struct {
-	Boards   []BoardResult
-	Searches []domain.SearchSummary
+	CareerPages []CareerPageResult
+	Searches    []domain.SearchSummary
 }
 
-func (r SearchReport) Total() domain.BoardSync {
-	var total domain.BoardSync
+func (r SearchReport) Total() domain.CareerPageSync {
+	var total domain.CareerPageSync
 
-	for _, result := range r.Boards {
+	for _, result := range r.CareerPages {
 		total.Found += result.Sync.Found
 		total.New += result.Sync.New
 		total.Closed += result.Sync.Closed
@@ -95,7 +99,7 @@ func (r SearchReport) Total() domain.BoardSync {
 func (r SearchReport) Failed() int {
 	failed := 0
 
-	for _, result := range r.Boards {
+	for _, result := range r.CareerPages {
 		if result.Err != nil {
 			failed++
 		}
@@ -104,26 +108,26 @@ func (r SearchReport) Failed() int {
 	return failed
 }
 
-// Run fetches every board on the watchlist and saves the postings as jobs, then counts the new jobs of each saved
-// search. A board that fails does not stop the others, and it closes none of its jobs. Run returns an error only if it
-// cannot read the watchlist or the saved searches, or if ctx ends.
+// Run fetches every career page on the watchlist and saves the postings as jobs, then counts the new jobs of each saved
+// search. A career page that fails does not stop the others, and it closes none of its jobs. Run returns an error only
+// if it cannot read the watchlist or the saved searches, or if ctx ends.
 func (u *SearchUseCase) Run(ctx context.Context) (SearchReport, error) {
-	boards, err := u.watchlistService.Boards(ctx)
+	careerPages, err := u.watchlistService.CareerPages(ctx)
 	if err != nil {
 		return SearchReport{}, err
 	}
 
-	results := make([]BoardResult, len(boards))
+	results := make([]CareerPageResult, len(careerPages))
 	slots := make(chan struct{}, u.policy.Workers)
 
 	var workers sync.WaitGroup
 
-	for i, board := range boards {
+	for i, careerPage := range careerPages {
 		search := func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 
-			results[i] = u.searchBoard(ctx, board)
+			results[i] = u.searchCareerPage(ctx, careerPage)
 		}
 
 		workers.Go(search)
@@ -132,48 +136,51 @@ func (u *SearchUseCase) Run(ctx context.Context) (SearchReport, error) {
 	workers.Wait()
 
 	if err := ctx.Err(); err != nil {
-		return SearchReport{Boards: results}, err
+		return SearchReport{CareerPages: results}, err
 	}
 
 	searches, err := u.savedSearchService.All(ctx)
 	if err != nil {
-		return SearchReport{Boards: results}, err
+		return SearchReport{CareerPages: results}, err
 	}
 
 	summaries, err := u.jobService.SearchSummaries(ctx, searches)
 	if err != nil {
-		return SearchReport{Boards: results}, err
+		return SearchReport{CareerPages: results}, err
 	}
 
-	return SearchReport{Boards: results, Searches: summaries}, nil
+	return SearchReport{CareerPages: results, Searches: summaries}, nil
 }
 
-func (u *SearchUseCase) searchBoard(ctx context.Context, board domain.Board) BoardResult {
-	sync, err := u.syncBoard(ctx, board)
+func (u *SearchUseCase) searchCareerPage(ctx context.Context, careerPage domain.CareerPage) CareerPageResult {
+	sync, err := u.syncCareerPage(ctx, careerPage)
 	if err != nil {
-		if recordErr := u.watchlistService.MarkFailed(ctx, board.ID, err.Error()); recordErr != nil {
+		if recordErr := u.watchlistService.MarkFailed(ctx, careerPage.ID, err.Error()); recordErr != nil {
 			err = errors.Join(err, recordErr)
 		}
 
-		return BoardResult{Board: board, Err: err}
+		return CareerPageResult{CareerPage: careerPage, Err: err}
 	}
 
-	return BoardResult{Board: board, Sync: sync, Err: u.watchlistService.MarkFetched(ctx, board.ID)}
+	return CareerPageResult{CareerPage: careerPage, Sync: sync, Err: u.watchlistService.MarkFetched(ctx, careerPage.ID)}
 }
 
-// syncBoard fetches the postings of the board and saves them as its jobs.
-func (u *SearchUseCase) syncBoard(ctx context.Context, board domain.Board) (domain.BoardSync, error) {
-	fetched, err := u.fetchWithRetry(ctx, board)
+// syncCareerPage fetches the postings of the career page and saves them as its jobs.
+func (u *SearchUseCase) syncCareerPage(
+	ctx context.Context,
+	careerPage domain.CareerPage,
+) (domain.CareerPageSync, error) {
+	fetched, err := u.fetchWithRetry(ctx, careerPage)
 	if err != nil {
-		return domain.BoardSync{}, err
+		return domain.CareerPageSync{}, err
 	}
 
-	return u.jobService.SyncBoard(ctx, board.ID, fetched)
+	return u.jobService.SyncCareerPage(ctx, careerPage.ID, fetched)
 }
 
-func (u *SearchUseCase) fetchWithRetry(ctx context.Context, board domain.Board) ([]domain.FetchedJob, error) {
+func (u *SearchUseCase) fetchWithRetry(ctx context.Context, careerPage domain.CareerPage) ([]domain.FetchedJob, error) {
 	fetch := func() ([]domain.FetchedJob, error) {
-		fetched, err := u.watchlistService.Fetch(ctx, board)
+		fetched, err := u.sourceService.Postings(ctx, careerPage)
 		return fetched, retryDecision(err)
 	}
 
@@ -182,7 +189,16 @@ func (u *SearchUseCase) fetchWithRetry(ctx context.Context, board domain.Board) 
 	delays.Multiplier = u.policy.Multiplier
 
 	logRetry := func(err error, next time.Duration) {
-		u.logger.DebugContext(ctx, "retrying board", "board", board.String(), "error", err, "delay", next)
+		u.logger.DebugContext(
+			ctx,
+			"retrying career page",
+			"career_page",
+			careerPage.String(),
+			"error",
+			err,
+			"delay",
+			next,
+		)
 	}
 
 	fetched, err := backoff.Retry(ctx, fetch,
@@ -199,7 +215,7 @@ func (u *SearchUseCase) fetchWithRetry(ctx context.Context, board domain.Board) 
 }
 
 // retryDecision marks as permanent the errors that a next attempt cannot fix. A 429 or 5xx status and a network error
-// can go away; a missing board, another status and a response that the source cannot read stay.
+// can go away; a missing career page, another status and a response that the source cannot read stay.
 func retryDecision(err error) error {
 	var statusErr *sources.StatusError
 

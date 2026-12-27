@@ -13,32 +13,33 @@ import (
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-// FakeSource is a job source with its boards in memory. Its board URLs are https://boards.example.com/<slug>. A failure
-// of a board repeats for the number of calls that FailFor gives, or for every call if Fail sets it.
+// FakeSource is a job source with its career pages in memory. Its career page URLs are
+// https://careers.example.com/<slug>. A failure of a career page repeats for the number of calls that FailFor gives, or
+// for every call if Fail sets it.
 type FakeSource struct {
-	mu       sync.Mutex
-	boards   map[string]sources.Board
-	postings map[string][]sources.Posting
-	failures map[string]error
-	failsTo  map[string]int
-	calls    map[string]int
+	mu          sync.Mutex
+	careerPages map[string]sources.CareerPage
+	postings    map[string][]sources.Posting
+	failures    map[string]error
+	failsTo     map[string]int
+	calls       map[string]int
 }
 
 func NewFakeSource() *FakeSource {
 	return &FakeSource{
-		boards:   make(map[string]sources.Board),
-		postings: make(map[string][]sources.Posting),
-		failures: make(map[string]error),
-		failsTo:  make(map[string]int),
-		calls:    make(map[string]int),
+		careerPages: make(map[string]sources.CareerPage),
+		postings:    make(map[string][]sources.Posting),
+		failures:    make(map[string]error),
+		failsTo:     make(map[string]int),
+		calls:       make(map[string]int),
 	}
 }
 
-func (f *FakeSource) AddBoard(slug, company string, postings ...sources.Posting) {
+func (f *FakeSource) AddCareerPage(slug, company string, postings ...sources.Posting) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	f.boards[slug] = sources.Board{Slug: slug, Company: company}
+	f.careerPages[slug] = sources.CareerPage{Slug: slug, Company: company}
 	f.postings[slug] = postings
 	delete(f.failures, slug)
 }
@@ -66,19 +67,19 @@ func (f *FakeSource) PostingCalls(slug string) int {
 }
 
 func (f *FakeSource) Info() sources.Info {
-	return sources.Info{Name: "fake", Kind: sources.KindBoard}
+	return sources.Info{Name: "fake", Kind: sources.KindCareerPage}
 }
 
-func (f *FakeSource) Board(_ context.Context, slug string) (sources.Board, error) {
+func (f *FakeSource) CareerPage(_ context.Context, slug string) (sources.CareerPage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	board, ok := f.boards[slug]
+	careerPage, ok := f.careerPages[slug]
 	if !ok {
-		return sources.Board{}, fmt.Errorf("fake board %q: %w", slug, sources.ErrNotFound)
+		return sources.CareerPage{}, fmt.Errorf("fake career page %q: %w", slug, sources.ErrNotFound)
 	}
 
-	return board, nil
+	return careerPage, nil
 }
 
 func (f *FakeSource) Postings(_ context.Context, slug string) ([]sources.Posting, error) {
@@ -91,8 +92,8 @@ func (f *FakeSource) Postings(_ context.Context, slug string) ([]sources.Posting
 		return nil, err
 	}
 
-	if _, ok := f.boards[slug]; !ok {
-		return nil, fmt.Errorf("fake board %q: %w", slug, sources.ErrNotFound)
+	if _, ok := f.careerPages[slug]; !ok {
+		return nil, fmt.Errorf("fake career page %q: %w", slug, sources.ErrNotFound)
 	}
 
 	return f.postings[slug], nil
@@ -110,13 +111,13 @@ func (f *FakeSource) Posting(ctx context.Context, slug, id string) (sources.Post
 		}
 	}
 
-	return sources.Posting{}, fmt.Errorf("fake board %q, posting %q: %w", slug, id, sources.ErrNotFound)
+	return sources.Posting{}, fmt.Errorf("fake career page %q, posting %q: %w", slug, id, sources.ErrNotFound)
 }
 
-// PostingIDFromURL reads URLs such as https://boards.example.com/<slug>/jobs/<id>.
+// PostingIDFromURL reads URLs such as https://careers.example.com/<slug>/jobs/<id>.
 func (f *FakeSource) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
 	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if u.Hostname() != "boards.example.com" || len(segments) != 3 || segments[1] != "jobs" {
+	if u.Hostname() != "careers.example.com" || len(segments) != 3 || segments[1] != "jobs" {
 		return "", "", false
 	}
 
@@ -124,7 +125,7 @@ func (f *FakeSource) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
 }
 
 func (f *FakeSource) SlugFromURL(u *url.URL) (string, bool) {
-	if u.Hostname() != "boards.example.com" {
+	if u.Hostname() != "careers.example.com" {
 		return "", false
 	}
 
@@ -136,7 +137,7 @@ func (f *FakeSource) SlugFromURL(u *url.URL) (string, bool) {
 func FakePosting(externalID, title string) sources.Posting {
 	return sources.Posting{
 		ExternalID:  externalID,
-		URL:         "https://boards.example.com/acme/jobs/" + externalID,
+		URL:         "https://careers.example.com/acme/jobs/" + externalID,
 		Title:       title,
 		Location:    "Berlin or Remote",
 		Workplace:   sources.WorkplaceRemote,

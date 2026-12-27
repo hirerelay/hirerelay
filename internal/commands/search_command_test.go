@@ -26,14 +26,14 @@ func TestSearchCommand(t *testing.T) {
 	t.Parallel()
 
 	report := usecases.SearchReport{
-		Boards: []usecases.BoardResult{
+		CareerPages: []usecases.CareerPageResult{
 			{
-				Board: domain.Board{Source: "greenhouse", Slug: "acme", Company: "Acme"},
-				Sync:  domain.BoardSync{Found: 12, New: 3, Closed: 1},
+				CareerPage: domain.CareerPage{Source: "greenhouse", Slug: "acme", Company: "Acme"},
+				Sync:       domain.CareerPageSync{Found: 12, New: 3, Closed: 1},
 			},
 			{
-				Board: domain.Board{Source: "greenhouse", Slug: "zeta", Company: "Zeta\x1b]8;;evil\x07"},
-				Err:   errors.New("connection reset\x1b[2J"),
+				CareerPage: domain.CareerPage{Source: "greenhouse", Slug: "zeta", Company: "Zeta\x1b]8;;evil\x07"},
+				Err:        errors.New("connection reset\x1b[2J"),
 			},
 		},
 		Searches: []domain.SearchSummary{
@@ -44,8 +44,8 @@ func TestSearchCommand(t *testing.T) {
 	var out bytes.Buffer
 	err := commands.NewSearchCommand(fixedSearch{report: report}, &out).Run(t.Context())
 
-	if !errors.Is(err, commands.ErrSearchIncomplete) || !strings.Contains(err.Error(), "1 of 2 boards") {
-		t.Errorf("err = %v, want ErrSearchIncomplete for 1 of 2 boards", err)
+	if !errors.Is(err, commands.ErrSearchIncomplete) || !strings.Contains(err.Error(), "1 of 2 career pages") {
+		t.Errorf("err = %v, want ErrSearchIncomplete for 1 of 2 career pages", err)
 	}
 
 	text := out.String()

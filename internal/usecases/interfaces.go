@@ -10,9 +10,10 @@ import (
 )
 
 type jobService interface {
+	Add(ctx context.Context, fetched domain.FetchedJob) (services.AddedJob, error)
 	Matching(ctx context.Context, filter domain.JobFilter) (services.JobPage, error)
 	SearchSummaries(ctx context.Context, searches []domain.SavedSearch) ([]domain.SearchSummary, error)
-	SyncBoard(ctx context.Context, boardID int64, fetched []domain.FetchedJob) (domain.BoardSync, error)
+	SyncCareerPage(ctx context.Context, careerPageID int64, fetched []domain.FetchedJob) (domain.CareerPageSync, error)
 }
 
 type savedSearchService interface {
@@ -21,9 +22,15 @@ type savedSearchService interface {
 	Remove(ctx context.Context, name string) error
 }
 
+type sourceService interface {
+	CareerPage(ctx context.Context, address string) (domain.CareerPage, error)
+	Postings(ctx context.Context, careerPage domain.CareerPage) ([]domain.FetchedJob, error)
+	Posting(ctx context.Context, address, company string) (domain.FetchedJob, bool, error)
+}
+
 type watchlistService interface {
-	Boards(ctx context.Context) ([]domain.Board, error)
-	Fetch(ctx context.Context, board domain.Board) ([]domain.FetchedJob, error)
+	Add(ctx context.Context, careerPage domain.CareerPage) (domain.CareerPage, error)
+	CareerPages(ctx context.Context) ([]domain.CareerPage, error)
 	MarkFetched(ctx context.Context, id int64) error
 	MarkFailed(ctx context.Context, id int64, message string) error
 }

@@ -47,22 +47,21 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	}
 
 	repository := repositories.NewJobRepository(database)
-	boardRepository := repositories.NewBoardRepository(database)
+	careerPageRepository := repositories.NewCareerPageRepository(database)
 	jobService := services.NewJobService(repository)
-	watchlistService := services.NewWatchlistService(boardRepository)
+	watchlistService := services.NewWatchlistService(careerPageRepository)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
+	sourceService := services.NewSourceService()
 	savedSearchUseCase := usecases.NewSavedSearchUseCase(savedSearchService, jobService)
+	searchUseCase := usecases.NewSearchUseCase(
+		watchlistService, sourceService, jobService, savedSearchService, usecases.DefaultFetchPolicy(), logger,
+	)
 	registry := tools.New(
 		jobService,
-		usecases.NewJobUseCase(jobService, savedSearchService),
+		usecases.NewJobUseCase(jobService, savedSearchService, sourceService),
 		watchlistService,
-		usecases.NewSearchUseCase(
-			watchlistService,
-			jobService,
-			savedSearchService,
-			usecases.DefaultFetchPolicy(),
-			logger,
-		),
+		usecases.NewWatchlistUseCase(sourceService, watchlistService),
+		searchUseCase,
 		savedSearchService,
 		savedSearchUseCase,
 	)
@@ -99,7 +98,7 @@ func addJob(t *testing.T, repository *repositories.JobRepository, title string) 
 	id, err := repository.Upsert(t.Context(), domain.Job{
 		Source:      "greenhouse",
 		ExternalID:  title,
-		URL:         "https://boards.example.com/acme/jobs/1",
+		URL:         "https://careers.example.com/acme/jobs/1",
 		Title:       title,
 		Company:     "Acme",
 		Workplace:   domain.WorkplaceRemote,

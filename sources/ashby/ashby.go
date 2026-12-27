@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package ashby reads the public job boards of Ashby, an applicant tracking system. The Job Postings API needs no
+// Package ashby reads the public career pages on Ashby, an applicant tracking system. The Job Postings API needs no
 // key.
 package ashby
 
@@ -50,23 +50,23 @@ func New(client *http.Client, baseURL, userAgent string) *Source {
 }
 
 func (s *Source) Info() sources.Info {
-	return sources.Info{Name: Name, Kind: sources.KindBoard}
+	return sources.Info{Name: Name, Kind: sources.KindCareerPage}
 }
 
-// Board checks that the board exists. The API has no smaller request than the list of all jobs, and it does not give
-// the name of the company, so the board has no company. Board returns sources.ErrNotFound if Ashby has no board with
-// the slug, and a *sources.StatusError for another status that is not 200.
-func (s *Source) Board(ctx context.Context, slug string) (sources.Board, error) {
+// CareerPage checks that the career page exists. The API has no smaller request than the list of all jobs, and it does
+// not give the name of the company, so the career page has no company. CareerPage returns sources.ErrNotFound if Ashby
+// has no career page with the slug, and a *sources.StatusError for another status that is not 200.
+func (s *Source) CareerPage(ctx context.Context, slug string) (sources.CareerPage, error) {
 	if _, err := s.jobs(ctx, slug); err != nil {
-		return sources.Board{}, err
+		return sources.CareerPage{}, err
 	}
 
-	return sources.Board{Slug: slug}, nil
+	return sources.CareerPage{Slug: slug}, nil
 }
 
-// Postings returns the jobs that the board lists. A job that is not listed has only a direct link, so Postings skips
-// it. Postings returns the same errors as Board. If Postings cannot read one job, it returns an error and no postings,
-// so that the caller does not take a partial list for the complete one.
+// Postings returns the jobs that the career page lists. A job that is not listed has only a direct link, so Postings
+// skips it. Postings returns the same errors as CareerPage. If Postings cannot read one job, it returns an error and no
+// postings, so that the caller does not take a partial list for the complete one.
 func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, error) {
 	payloads, err := s.jobs(ctx, slug)
 	if err != nil {
@@ -78,7 +78,7 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	for _, payload := range payloads {
 		var job jobPayload
 		if err := json.Unmarshal(payload, &job); err != nil {
-			return nil, boardError(slug, fmt.Errorf("read a job: %w", err))
+			return nil, careerPageError(slug, fmt.Errorf("read a job: %w", err))
 		}
 
 		if job.unlisted() {
@@ -87,7 +87,7 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 
 		posting, err := job.posting(payload)
 		if err != nil {
-			return nil, boardError(slug, err)
+			return nil, careerPageError(slug, err)
 		}
 
 		postings = append(postings, posting)
@@ -96,9 +96,9 @@ func (s *Source) Postings(ctx context.Context, slug string) ([]sources.Posting, 
 	return postings, nil
 }
 
-// Posting finds one job of the board in the list of all jobs, because the API has no request for one job. Posting also
-// finds a job that the board does not list, because the user has its direct link. It returns sources.ErrNotFound if
-// the board does not have the job, and the same errors as Board for the board.
+// Posting finds one job of the career page in the list of all jobs, because the API has no request for one job. Posting
+// also finds a job that the career page does not list, because the user has its direct link. It returns
+// sources.ErrNotFound if the career page does not have the job, and the same errors as CareerPage for the career page.
 func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting, error) {
 	payloads, err := s.jobs(ctx, slug)
 	if err != nil {
@@ -108,24 +108,24 @@ func (s *Source) Posting(ctx context.Context, slug, id string) (sources.Posting,
 	for _, payload := range payloads {
 		var job jobPayload
 		if err := json.Unmarshal(payload, &job); err != nil {
-			return sources.Posting{}, boardError(slug, fmt.Errorf("read a job: %w", err))
+			return sources.Posting{}, careerPageError(slug, fmt.Errorf("read a job: %w", err))
 		}
 
 		if strings.EqualFold(job.ID, id) {
 			posting, err := job.posting(payload)
 			if err != nil {
-				return sources.Posting{}, boardError(slug, err)
+				return sources.Posting{}, careerPageError(slug, err)
 			}
 
 			return posting, nil
 		}
 	}
 
-	return sources.Posting{}, boardError(slug, fmt.Errorf("job %q: %w", id, sources.ErrNotFound))
+	return sources.Posting{}, careerPageError(slug, fmt.Errorf("job %q: %w", id, sources.ErrNotFound))
 }
 
-// PostingIDFromURL finds the board slug and the job ID in the URL of a job on an Ashby board or of its application
-// form.
+// PostingIDFromURL finds the career page slug and the job ID in the URL of a job on an Ashby career page or of its
+// application form.
 func (s *Source) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
 	if !strings.EqualFold(u.Hostname(), jobsHost) {
 		return "", "", false
@@ -141,7 +141,7 @@ func (s *Source) PostingIDFromURL(u *url.URL) (slug, id string, ok bool) {
 	return slug, id, slugPattern.MatchString(slug) && postingIDPattern.MatchString(id)
 }
 
-// SlugFromURL finds the board slug in the URL of an Ashby job board or of a job on it.
+// SlugFromURL finds the career page slug in the URL of an Ashby career page or of a job on it.
 func (s *Source) SlugFromURL(u *url.URL) (string, bool) {
 	if !strings.EqualFold(u.Hostname(), jobsHost) {
 		return "", false
@@ -154,26 +154,26 @@ func (s *Source) SlugFromURL(u *url.URL) (string, bool) {
 
 func (s *Source) jobs(ctx context.Context, slug string) ([]json.RawMessage, error) {
 	if !slugPattern.MatchString(slug) {
-		return nil, boardError(slug, errInvalidSlug)
+		return nil, careerPageError(slug, errInvalidSlug)
 	}
 
-	var board struct {
+	var careerPage struct {
 		Jobs *[]json.RawMessage `json:"jobs"`
 	}
 
-	if err := httpjson.Get(ctx, s.client, s.baseURL+"/"+slug, s.userAgent, &board); err != nil {
-		return nil, boardError(slug, err)
+	if err := httpjson.Get(ctx, s.client, s.baseURL+"/"+slug, s.userAgent, &careerPage); err != nil {
+		return nil, careerPageError(slug, err)
 	}
 
-	if board.Jobs == nil {
-		return nil, boardError(slug, errNoJobsList)
+	if careerPage.Jobs == nil {
+		return nil, careerPageError(slug, errNoJobsList)
 	}
 
-	return *board.Jobs, nil
+	return *careerPage.Jobs, nil
 }
 
-func boardError(slug string, err error) error {
-	return fmt.Errorf("ashby board %q: %w", slug, err)
+func careerPageError(slug string, err error) error {
+	return fmt.Errorf("ashby career page %q: %w", slug, err)
 }
 
 type jobPayload struct {
@@ -232,7 +232,7 @@ func workplaceFrom(workplaceType, location string) sources.Workplace {
 }
 
 // publishedAt gives the zero time for a missing date and for a date that is not RFC 3339, because one bad date must not
-// drop the job or the board.
+// drop the job or the career page.
 func publishedAt(value string) time.Time {
 	at, err := time.Parse(time.RFC3339, value)
 	if err != nil {

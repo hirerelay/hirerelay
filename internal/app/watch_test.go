@@ -16,7 +16,7 @@ import (
 	"github.com/hirerelay/hirerelay/internal/services"
 )
 
-func addBoard(t *testing.T, path, slug, company string) domain.Board {
+func addCareerPage(t *testing.T, path, slug, company string) domain.CareerPage {
 	t.Helper()
 
 	database, err := db.Open(t.Context(), slog.New(slog.DiscardHandler), path)
@@ -30,11 +30,11 @@ func addBoard(t *testing.T, path, slug, company string) domain.Board {
 		}
 	}()
 
-	board := domain.Board{Source: "greenhouse", Slug: slug, Company: company}
+	careerPage := domain.CareerPage{Source: "greenhouse", Slug: slug, Company: company}
 
-	added, err := repositories.NewBoardRepository(database).Add(t.Context(), board)
+	added, err := repositories.NewCareerPageRepository(database).Add(t.Context(), careerPage)
 	if err != nil {
-		t.Fatalf("add board: %v", err)
+		t.Fatalf("add career page: %v", err)
 	}
 
 	return added
@@ -52,11 +52,11 @@ func TestWatchCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("lists the boards with company names made safe for the terminal", func(t *testing.T) {
+	t.Run("lists the career pages with company names made safe for the terminal", func(t *testing.T) {
 		t.Parallel()
 
 		path := dbPath(t)
-		addBoard(t, path, "acme", "Acme\x1b[31m Corp")
+		addCareerPage(t, path, "acme", "Acme\x1b[31m Corp")
 
 		out, err := run(t, "--db", path, "watch")
 		if err != nil {
@@ -69,13 +69,13 @@ func TestWatchCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("remove takes a board off the watchlist", func(t *testing.T) {
+	t.Run("remove takes a career page off the watchlist", func(t *testing.T) {
 		t.Parallel()
 
 		path := dbPath(t)
-		board := addBoard(t, path, "acme", "Acme")
+		careerPage := addCareerPage(t, path, "acme", "Acme")
 
-		id := strconv.FormatInt(board.ID, 10)
+		id := strconv.FormatInt(careerPage.ID, 10)
 
 		if _, err := run(t, "--db", path, "watch", "remove", id); err != nil {
 			t.Fatalf("remove: %v", err)
@@ -95,8 +95,8 @@ func TestWatchCommand(t *testing.T) {
 			t.Errorf("add: err = %v, want ErrNoAddress", err)
 		}
 
-		if _, err := run(t, "--db", path, "watch", "remove"); !errors.Is(err, commands.ErrNoBoardID) {
-			t.Errorf("remove: err = %v, want ErrNoBoardID", err)
+		if _, err := run(t, "--db", path, "watch", "remove"); !errors.Is(err, commands.ErrNoCareerPageID) {
+			t.Errorf("remove: err = %v, want ErrNoCareerPageID", err)
 		}
 	})
 
@@ -104,8 +104,8 @@ func TestWatchCommand(t *testing.T) {
 		t.Parallel()
 
 		_, err := run(t, "--db", dbPath(t), "watch", "add", "workable:acme")
-		if !errors.Is(err, services.ErrUnknownBoard) {
-			t.Fatalf("err = %v, want ErrUnknownBoard", err)
+		if !errors.Is(err, services.ErrUnknownCareerPage) {
+			t.Fatalf("err = %v, want ErrUnknownCareerPage", err)
 		}
 
 		for _, form := range []string{"greenhouse:<slug>", "lever:<slug>", "lever-eu:<slug>", "ashby:<slug>"} {

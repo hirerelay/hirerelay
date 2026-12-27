@@ -79,29 +79,29 @@ func TestSource_Info(t *testing.T) {
 	global := lever.New(http.DefaultClient, lever.Global, testUserAgent).Info()
 	eu := lever.New(http.DefaultClient, lever.EU, testUserAgent).Info()
 
-	if global.Name != "lever" || eu.Name != "lever-eu" || global.Kind != sources.KindBoard {
+	if global.Name != "lever" || eu.Name != "lever-eu" || global.Kind != sources.KindCareerPage {
 		t.Fatalf("infos = %+v and %+v", global, eu)
 	}
 }
 
-func TestSource_Board(t *testing.T) {
+func TestSource_CareerPage(t *testing.T) {
 	t.Parallel()
 
-	t.Run("an existing site gives a board without a company", func(t *testing.T) {
+	t.Run("an existing site gives a career page without a company", func(t *testing.T) {
 		t.Parallel()
 
-		board, err := newSource(t).Board(t.Context(), "acme")
-		if err != nil || board != (sources.Board{Slug: "acme"}) {
-			t.Fatalf("board = %+v, err = %v", board, err)
+		careerPage, err := newSource(t).CareerPage(t.Context(), "acme")
+		if err != nil || careerPage != (sources.CareerPage{Slug: "acme"}) {
+			t.Fatalf("career page = %+v, err = %v", careerPage, err)
 		}
 	})
 
-	t.Run("a missing site is ErrNotFound and the error names the board", func(t *testing.T) {
+	t.Run("a missing site is ErrNotFound and the error names the career page", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := newSource(t).Board(t.Context(), "nobody")
-		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), `lever board "nobody"`) {
-			t.Fatalf("err = %v, want ErrNotFound for the board", err)
+		_, err := newSource(t).CareerPage(t.Context(), "nobody")
+		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), `lever career page "nobody"`) {
+			t.Fatalf("err = %v, want ErrNotFound for the career page", err)
 		}
 	})
 
@@ -110,7 +110,7 @@ func TestSource_Board(t *testing.T) {
 
 		source := lever.New(&http.Client{Transport: failingTransport{t}}, lever.Global, testUserAgent)
 		for _, slug := range []string{"", "acme corp", "../acme", "acme?x=1", ".acme"} {
-			if _, err := source.Board(t.Context(), slug); err == nil {
+			if _, err := source.CareerPage(t.Context(), slug); err == nil {
 				t.Errorf("slug %q was accepted", slug)
 			}
 		}

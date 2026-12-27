@@ -86,37 +86,37 @@ func TestSource_Info(t *testing.T) {
 	t.Parallel()
 
 	info := greenhouse.New(http.DefaultClient, greenhouse.BaseURL, testUserAgent).Info()
-	if info.Name != "greenhouse" || info.Kind != sources.KindBoard {
+	if info.Name != "greenhouse" || info.Kind != sources.KindCareerPage {
 		t.Fatalf("info = %+v", info)
 	}
 }
 
-func TestSource_Board(t *testing.T) {
+func TestSource_CareerPage(t *testing.T) {
 	t.Parallel()
 
-	t.Run("gives the company name of the board", func(t *testing.T) {
+	t.Run("gives the company name of the career page", func(t *testing.T) {
 		t.Parallel()
 
-		board, err := newSource(t).Board(t.Context(), "acme")
+		careerPage, err := newSource(t).CareerPage(t.Context(), "acme")
 		if err != nil {
-			t.Fatalf("board: %v", err)
+			t.Fatalf("career page: %v", err)
 		}
 
-		if board != (sources.Board{Slug: "acme", Company: "Acme"}) {
-			t.Fatalf("board = %+v", board)
+		if careerPage != (sources.CareerPage{Slug: "acme", Company: "Acme"}) {
+			t.Fatalf("career page = %+v", careerPage)
 		}
 	})
 
-	t.Run("a missing board is ErrNotFound", func(t *testing.T) {
+	t.Run("a missing career page is ErrNotFound", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := newSource(t).Board(t.Context(), "nobody")
+		_, err := newSource(t).CareerPage(t.Context(), "nobody")
 		if !errors.Is(err, sources.ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
 
-		if !strings.Contains(err.Error(), `greenhouse board "nobody"`) {
-			t.Fatalf("error does not name the board: %v", err)
+		if !strings.Contains(err.Error(), `greenhouse career page "nobody"`) {
+			t.Fatalf("error does not name the career page: %v", err)
 		}
 	})
 
@@ -125,7 +125,7 @@ func TestSource_Board(t *testing.T) {
 
 		source := greenhouse.New(&http.Client{Transport: failingTransport{t}}, greenhouse.BaseURL, testUserAgent)
 		for _, slug := range []string{"", "acme corp", "../acme", "acme?x=1"} {
-			if _, err := source.Board(t.Context(), slug); err == nil {
+			if _, err := source.CareerPage(t.Context(), slug); err == nil {
 				t.Errorf("slug %q was accepted", slug)
 			}
 		}
@@ -135,7 +135,7 @@ func TestSource_Board(t *testing.T) {
 func TestSource_Postings(t *testing.T) {
 	t.Parallel()
 
-	t.Run("parses every posting of the board", func(t *testing.T) {
+	t.Run("parses every posting of the career page", func(t *testing.T) {
 		t.Parallel()
 
 		postings, err := newSource(t).Postings(t.Context(), "acme")
@@ -218,7 +218,7 @@ func TestSource_Postings(t *testing.T) {
 		}
 	})
 
-	t.Run("a board without open jobs gives no postings and no error", func(t *testing.T) {
+	t.Run("a career page without open jobs gives no postings and no error", func(t *testing.T) {
 		t.Parallel()
 
 		postings, err := newSource(t).Postings(t.Context(), "empty")
@@ -227,7 +227,7 @@ func TestSource_Postings(t *testing.T) {
 		}
 	})
 
-	t.Run("a response without the jobs list is an error, not an empty board", func(t *testing.T) {
+	t.Run("a response without the jobs list is an error, not an empty career page", func(t *testing.T) {
 		t.Parallel()
 
 		if _, err := newSource(t).Postings(t.Context(), "nojobs"); err == nil {
@@ -235,7 +235,7 @@ func TestSource_Postings(t *testing.T) {
 		}
 	})
 
-	t.Run("a missing board is ErrNotFound", func(t *testing.T) {
+	t.Run("a missing career page is ErrNotFound", func(t *testing.T) {
 		t.Parallel()
 
 		if _, err := newSource(t).Postings(t.Context(), "nobody"); !errors.Is(err, sources.ErrNotFound) {
@@ -311,7 +311,7 @@ func (f failingTransport) RoundTrip(request *http.Request) (*http.Response, erro
 func TestSource_Posting(t *testing.T) {
 	t.Parallel()
 
-	t.Run("gives one posting of the board", func(t *testing.T) {
+	t.Run("gives one posting of the career page", func(t *testing.T) {
 		t.Parallel()
 
 		posting, err := newSource(t).Posting(t.Context(), "acme", "4001")
@@ -320,11 +320,12 @@ func TestSource_Posting(t *testing.T) {
 		}
 	})
 
-	t.Run("a posting that the board does not have is ErrNotFound", func(t *testing.T) {
+	t.Run("a posting that the career page does not have is ErrNotFound", func(t *testing.T) {
 		t.Parallel()
 
 		_, err := newSource(t).Posting(t.Context(), "acme", "9999")
-		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), `greenhouse board "acme": job 9999`) {
+		if !errors.Is(err, sources.ErrNotFound) ||
+			!strings.Contains(err.Error(), `greenhouse career page "acme": job 9999`) {
 			t.Fatalf("err = %v, want ErrNotFound that names the job", err)
 		}
 	})

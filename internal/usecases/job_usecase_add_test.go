@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-package services_test
+package usecases_test
 
 import (
 	"errors"
@@ -8,27 +8,14 @@ import (
 	"testing"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
-	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
-	"github.com/hirerelay/hirerelay/internal/testsupport"
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-func newServiceWithSource(t *testing.T) (*services.JobService, *repositories.JobRepository, *testsupport.FakeSource) {
+func (f fixture) addByHand(t *testing.T, manual domain.ManualJob) services.AddedJob {
 	t.Helper()
 
-	database := testsupport.OpenDatabase(t)
-	repository := repositories.NewJobRepository(database)
-	source := testsupport.NewFakeSource()
-	source.AddBoard("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
-
-	return services.NewJobService(repository, source), repository, source
-}
-
-func addJob(t *testing.T, jobService *services.JobService, manual domain.ManualJob) services.AddedJob {
-	t.Helper()
-
-	added, err := jobService.Add(t.Context(), manual)
+	added, err := f.jobUseCase.Add(t.Context(), manual)
 	if err != nil {
 		t.Fatalf("add %+v: %v", manual, err)
 	}
@@ -36,17 +23,17 @@ func addJob(t *testing.T, jobService *services.JobService, manual domain.ManualJ
 	return added
 }
 
-func TestJobService_Add(t *testing.T) {
+func TestJobUseCase_Add(t *testing.T) {
 	t.Parallel()
 
-	postingURL := "https://boards.example.com/acme/jobs/7"
+	postingURL := "https://careers.example.com/acme/jobs/7"
 
-	t.Run("a link to a posting of a supported board takes the posting from the board", func(t *testing.T) {
+	t.Run("a link to a posting of a supported career page takes the posting from the career page", func(t *testing.T) {
 		t.Parallel()
 
-		jobService, _, _ := newServiceWithSource(t)
+		f := newFixture(t)
 
-		added := addJob(t, jobService, domain.ManualJob{URL: postingURL + "?utm_source=linkedin", Title: "Other"})
+		added := f.addByHand(t, domain.ManualJob{URL: postingURL + "?utm_source=linkedin", Title: "Other"})
 		job := added.Job
 
 		if !added.Created || job.Source != "fake" || job.ExternalID != "7" || job.Title != "Go Developer" ||
@@ -58,9 +45,9 @@ func TestJobService_Add(t *testing.T) {
 	t.Run("a posting without a company takes the company that the user gives", func(t *testing.T) {
 		t.Parallel()
 
-		jobService, _, _ := newServiceWithSource(t)
+		f := newFixture(t)
 
-		added := addJob(t, jobService, domain.ManualJob{URL: postingURL, Company: "Acme GmbH"})
+		added := f.addByHand(t, domain.ManualJob{URL: postingURL, Company: "Acme GmbH"})
 		if added.Job.Company != "Acme GmbH" {
 			t.Fatalf("company = %q, want Acme GmbH", added.Job.Company)
 		}
@@ -69,9 +56,9 @@ func TestJobService_Add(t *testing.T) {
 	t.Run("a link to another site saves the fields of the user", func(t *testing.T) {
 		t.Parallel()
 
-		jobService, _, _ := newServiceWithSource(t)
+		f := newFixture(t)
 
-		added := addJob(t, jobService, domain.ManualJob{
+		added := f.addByHand(t, domain.ManualJob{
 			URL:   "https://www.linkedin.com/jobs/view/4012345678/?trk=public",
 			Title: "Platform Engineer", Company: "Zeta", Workplace: "Hybrid", Description: "Run Kubernetes.",
 		})
@@ -86,16 +73,16 @@ func TestJobService_Add(t *testing.T) {
 	t.Run("adding the same job again changes nothing", func(t *testing.T) {
 		t.Parallel()
 
-		jobService, _, _ := newServiceWithSource(t)
+		f := newFixture(t)
 		manual := domain.ManualJob{URL: "https://t.me/jobs/12", Title: "Go Developer", Description: "We hire."}
-		first := addJob(t, jobService, manual)
+		first := f.addByHand(t, manual)
 
-		if _, err := jobService.Update(t.Context(), first.Job.ID, domain.JobUpdate{Status: "applied"}); err != nil {
+		if _, err := f.jobService.Update(t.Context(), first.Job.ID, domain.JobUpdate{Status: "applied"}); err != nil {
 			t.Fatalf("update: %v", err)
 		}
 
 		manual.Title = "Senior Go Developer"
-		second := addJob(t, jobService, manual)
+		second := f.addByHand(t, manual)
 
 		if second.Created || second.Job.ID != first.Job.ID || second.Job.Title != "Go Developer" ||
 			second.Job.Status != domain.StatusApplied {
@@ -106,51 +93,54 @@ func TestJobService_Add(t *testing.T) {
 	t.Run("a job that a search found is the same job when the user adds its link", func(t *testing.T) {
 		t.Parallel()
 
-		jobService, repository, _ := newServiceWithSource(t)
+		f := newFixture(t)
 		found := domain.Job{
 			Source: "fake", ExternalID: "7", URL: postingURL, Title: "Go Developer", Company: "Acme",
 			Workplace: domain.WorkplaceRemote,
 		}
 
-		id, err := repository.Upsert(t.Context(), found, "{}")
+		id, err := f.jobRepository.Upsert(t.Context(), found, "{}")
 		if err != nil {
 			t.Fatalf("upsert: %v", err)
 		}
 
-		if added := addJob(t, jobService, domain.ManualJob{URL: postingURL}); added.Created || added.Job.ID != id {
+		if added := f.addByHand(t, domain.ManualJob{URL: postingURL}); added.Created || added.Job.ID != id {
 			t.Fatalf("added = %+v, want job %d", added, id)
 		}
 	})
 
-	t.Run("a posting that the board no longer has is saved by hand if the user gives a title", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"a posting that the career page no longer has is saved by hand if the user gives a title",
+		func(t *testing.T) {
+			t.Parallel()
 
-		jobService, _, _ := newServiceWithSource(t)
-		gone := "https://boards.example.com/acme/jobs/8"
+			f := newFixture(t)
+			gone := "https://careers.example.com/acme/jobs/8"
 
-		added := addJob(t, jobService, domain.ManualJob{URL: gone, Title: "Go Developer"})
-		if added.Job.Source != domain.ManualSource || added.Job.URL != gone {
-			t.Fatalf("added = %+v", added)
-		}
+			added := f.addByHand(t, domain.ManualJob{URL: gone, Title: "Go Developer"})
+			if added.Job.Source != domain.ManualSource || added.Job.URL != gone {
+				t.Fatalf("added = %+v", added)
+			}
 
-		_, err := jobService.Add(t.Context(), domain.ManualJob{URL: gone})
-		if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), "give its title") {
-			t.Fatalf("err = %v, want ErrNotFound with a hint to give the title", err)
-		}
-	})
+			_, err := f.jobUseCase.Add(t.Context(), domain.ManualJob{URL: gone})
+			if !errors.Is(err, sources.ErrNotFound) || !strings.Contains(err.Error(), "give its title") {
+				t.Fatalf("err = %v, want ErrNotFound with a hint to give the title", err)
+			}
+		},
+	)
 
 	t.Run("a network error is returned and nothing is saved", func(t *testing.T) {
 		t.Parallel()
 
-		jobService, _, source := newServiceWithSource(t)
-		source.Fail("acme", errors.New("connection reset"))
+		f := newFixture(t)
+		f.source.Fail("acme", errors.New("connection reset"))
 
-		_, err := jobService.Add(t.Context(), domain.ManualJob{URL: postingURL, Title: "Go Developer"})
+		_, err := f.jobUseCase.Add(t.Context(), domain.ManualJob{URL: postingURL, Title: "Go Developer"})
 		if err == nil || !strings.Contains(err.Error(), "connection reset") {
 			t.Fatalf("err = %v, want the network error", err)
 		}
 
-		page, err := jobService.Matching(t.Context(), domain.JobFilter{})
+		page, err := f.jobService.Matching(t.Context(), domain.JobFilter{})
 		if err != nil || len(page.Jobs) != 0 {
 			t.Fatalf("jobs = %+v, err = %v; want no jobs", page.Jobs, err)
 		}
@@ -159,7 +149,7 @@ func TestJobService_Add(t *testing.T) {
 	t.Run("wrong input names what is missing or the valid values", func(t *testing.T) {
 		t.Parallel()
 
-		jobService, _, _ := newServiceWithSource(t)
+		f := newFixture(t)
 
 		tests := []struct {
 			manual domain.ManualJob
@@ -173,7 +163,7 @@ func TestJobService_Add(t *testing.T) {
 		}
 
 		for _, tt := range tests {
-			if _, err := jobService.Add(t.Context(), tt.manual); !errors.Is(err, tt.want) {
+			if _, err := f.jobUseCase.Add(t.Context(), tt.manual); !errors.Is(err, tt.want) {
 				t.Errorf("%+v: err = %v, want %v", tt.manual, err, tt.want)
 			}
 		}

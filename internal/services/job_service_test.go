@@ -30,7 +30,7 @@ func addJobs(t *testing.T, repository *repositories.JobRepository, count int) []
 		job := domain.Job{
 			Source:     "greenhouse",
 			ExternalID: fmt.Sprint(i),
-			URL:        fmt.Sprintf("https://boards.example.com/acme/jobs/%d", i),
+			URL:        fmt.Sprintf("https://careers.example.com/acme/jobs/%d", i),
 			Title:      fmt.Sprintf("Go Developer %d", i),
 			Company:    "Acme",
 			Workplace:  domain.WorkplaceRemote,
@@ -245,6 +245,32 @@ func TestJobs_SearchSummaries(t *testing.T) {
 		if summaries[0].Search.Name != "without 2" || summaries[0].New != 1 ||
 			summaries[1].Search.Name != "go" || summaries[1].New != 2 {
 			t.Errorf("SearchSummaries = %+v; want without 2 with 1 new, then go with 2 new", summaries)
+		}
+	})
+}
+
+func TestJobs_Add(t *testing.T) {
+	t.Parallel()
+
+	t.Run("saves the job, and the same job again changes nothing", func(t *testing.T) {
+		t.Parallel()
+
+		jobService, _ := newService(t)
+		job := domain.Job{
+			Source: "greenhouse", ExternalID: "7", URL: "https://careers.example.com/acme/jobs/7",
+			Title: "Go Developer", Company: "Acme", Workplace: domain.WorkplaceRemote,
+		}
+
+		first, err := jobService.Add(t.Context(), domain.FetchedJob{Job: job, Payload: "{}"})
+		if err != nil || !first.Created || first.Job.ID == 0 || first.Job.Status != domain.StatusNew {
+			t.Fatalf("first Add = %+v, %v; want a new job", first, err)
+		}
+
+		job.Title = "Senior Go Developer"
+
+		second, err := jobService.Add(t.Context(), domain.FetchedJob{Job: job, Payload: "{}"})
+		if err != nil || second.Created || second.Job.ID != first.Job.ID || second.Job.Title != "Go Developer" {
+			t.Fatalf("second Add = %+v, %v; want the first job as it was", second, err)
 		}
 	})
 }

@@ -10,10 +10,10 @@ import (
 	"text/tabwriter"
 )
 
-var ErrSearchIncomplete = errors.New("the search could not read some boards")
+var ErrSearchIncomplete = errors.New("the search could not read some career pages")
 
-// SearchCommand reads every board on the watchlist and reports what it found, then the number of new jobs of each
-// saved search. If a board fails, SearchCommand reports the others and then returns an error.
+// SearchCommand reads every career page on the watchlist and reports what it found, then the number of new jobs of each
+// saved search. If a career page fails, SearchCommand reports the others and then returns an error.
 type SearchCommand struct {
 	searchUseCase SearchUseCase
 	out           io.Writer
@@ -31,7 +31,7 @@ func (c *SearchCommand) Run(ctx context.Context) error {
 
 	p := &printer{out: c.out}
 
-	if len(report.Boards) == 0 {
+	if len(report.CareerPages) == 0 {
 		p.printf("The watchlist is empty. %s\n", watchHint)
 		return p.err
 	}
@@ -39,13 +39,13 @@ func (c *SearchCommand) Run(ctx context.Context) error {
 	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
 	tableRows := &printer{out: table}
 
-	for _, result := range report.Boards {
+	for _, result := range report.CareerPages {
 		outcome := fmt.Sprintf("%d found, %d new, %d closed", result.Sync.Found, result.Sync.New, result.Sync.Closed)
 		if result.Err != nil {
 			outcome = "failed: " + singleLine(result.Err.Error())
 		}
 
-		tableRows.printf("%s\t%s\t%s\n", singleLine(result.Board.Company), result.Board, outcome)
+		tableRows.printf("%s\t%s\t%s\n", singleLine(result.CareerPage.Company), result.CareerPage, outcome)
 	}
 
 	if tableRows.err != nil {
@@ -67,7 +67,7 @@ func (c *SearchCommand) Run(ctx context.Context) error {
 	}
 
 	if failed := report.Failed(); failed > 0 {
-		return fmt.Errorf("%w: %d of %d boards", ErrSearchIncomplete, failed, len(report.Boards))
+		return fmt.Errorf("%w: %d of %d career pages", ErrSearchIncomplete, failed, len(report.CareerPages))
 	}
 
 	return nil
