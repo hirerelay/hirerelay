@@ -15,6 +15,7 @@ import (
 	"github.com/hirerelay/hirerelay/internal/commands"
 	"github.com/hirerelay/hirerelay/internal/config"
 	"github.com/hirerelay/hirerelay/internal/db"
+	"github.com/hirerelay/hirerelay/internal/guidance"
 	"github.com/hirerelay/hirerelay/internal/harness"
 	"github.com/hirerelay/hirerelay/internal/mcp"
 	"github.com/hirerelay/hirerelay/internal/repositories"
@@ -438,7 +439,8 @@ func (rp *ResourceProvider) RemoveSearchCommand() *commands.RemoveSearchCommand 
 
 func (rp *ResourceProvider) ConnectCommand() *commands.ConnectCommand {
 	if rp.connectCommand == nil {
-		connector := harness.NewConnector(harness.CurrentEnvironment(), runCommand, exec.LookPath)
+		skill := harness.Skill{Name: guidance.SkillName, Content: []byte(guidance.Skill())}
+		connector := harness.NewConnector(harness.CurrentEnvironment(), skill, runCommand, exec.LookPath)
 		rp.connectCommand = commands.NewConnectCommand(connector, rp.currentServer, rp.stdout)
 	}
 

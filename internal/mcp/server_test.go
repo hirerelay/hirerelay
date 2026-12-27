@@ -81,6 +81,7 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	}
 
 	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test-client", Version: "1"}, nil)
+	addSkillMethods(t, client)
 
 	session, err := client.Connect(t.Context(), clientTransport, nil)
 	if err != nil {

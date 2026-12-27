@@ -3,8 +3,10 @@
 package harness
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +43,7 @@ func newConnectorFixture(t *testing.T, goos string) connectorFixture {
 
 	return connectorFixture{
 		environment: environment,
-		connector:   NewConnector(environment, claude.run, findClaude),
+		connector:   NewConnector(environment, testSkill, claude.run, findClaude),
 		claude:      claude,
 	}
 }
@@ -78,6 +80,8 @@ func (f connectorFixture) connect(t *testing.T, name Name, dryRun bool) Change {
 
 	return change
 }
+
+var testSkill = Skill{Name: "hirerelay", Content: []byte("---\nname: hirerelay\n---\n")}
 
 func readFile(t *testing.T, path string) string {
 	t.Helper()
@@ -160,9 +164,10 @@ func TestConnector_Connect(t *testing.T) {
 		t.Parallel()
 
 		f := newConnectorFixture(t, "darwin")
-		path := f.install(t, Cursor, `{"mcpServers": {"hirerelay": {"command": "/old/hirerelay", "args": ["mcp"]}}}`)
+		old := `{"mcpServers": {"hirerelay": {"command": "/old/hirerelay", "args": ["mcp"]}}}`
+		path := f.install(t, Antigravity, old)
 
-		f.connect(t, Cursor, false)
+		f.connect(t, Antigravity, false)
 
 		if got := readFile(t, path); strings.Contains(got, "/old/") || !strings.Contains(got, testServer.Command) {
 			t.Fatalf("mcp.json =\n%s", got)
@@ -196,13 +201,15 @@ func TestConnector_Connect(t *testing.T) {
 
 		f := newConnectorFixture(t, "darwin")
 
-		_, err := f.connector.Connect(t.Context(), Cursor, testServer, false)
+		_, err := f.connector.Connect(t.Context(), Grok, testServer, false)
 		if !errors.Is(err, ErrNotInstalled) {
 			t.Fatalf("err = %v, want ErrNotInstalled", err)
 		}
 
-		if _, err := os.Stat(filepath.Join(f.environment.Home, ".cursor")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("connect made the folder of Cursor: %v", err)
+		for _, folder := range []string{".grok", ".agents"} {
+			if _, err := os.Stat(filepath.Join(f.environment.Home, folder)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("connect made the folder %s: %v", folder, err)
+			}
 		}
 	})
 
@@ -216,7 +223,7 @@ func TestConnector_Connect(t *testing.T) {
 		f := newConnectorFixture(t, "darwin")
 		locked := filepath.Join(f.environment.Home, "locked")
 		f.environment.CodexHome = filepath.Join(locked, "codex")
-		f.connector = NewConnector(f.environment, f.claude.run, f.connector.lookPath)
+		f.connector = NewConnector(f.environment, testSkill, f.claude.run, f.connector.lookPath)
 
 		if err := os.MkdirAll(f.environment.CodexHome, 0o700); err != nil {
 			t.Fatalf("make the Codex folder: %v", err)
@@ -374,18 +381,26 @@ func TestConnector_Statuses(t *testing.T) {
 	environment := Environment{GOOS: "linux", Home: home}
 	f := connectorFixture{environment: environment}
 	missingClaude := func(string) (string, error) { return "", exec.ErrNotFound }
-	f.connector = NewConnector(environment, (&fakeClaude{}).run, missingClaude)
+	f.connector = NewConnector(environment, testSkill, (&fakeClaude{}).run, missingClaude)
 
 	f.install(t, Codex, strings.Join(tomlTable(ServerName, testServer), "\n"))
 	f.install(t, Gemini, `{"mcpServers": {"hirerelay": {"command": "/old/hirerelay", "args": ["mcp"]}}}`)
 	f.install(t, ClaudeCode, `{"numStartups": 3}`)
+	f.install(t, Grok, "")
+	writeSkill(t, f.environment, Codex, "an old skill")
 
-	want := map[Name]State{
-		ClaudeDesktop: StateUnsupported,
-		Codex:         StateConnected,
-		Gemini:        StateOutdated,
-		ClaudeCode:    StateNotConnected,
-		Cursor:        StateNotInstalled,
+	type state struct {
+		entry State
+		skill SkillState
+	}
+
+	want := map[Name]state{
+		ClaudeDesktop: {StateUnsupported, SkillNone},
+		Codex:         {StateConnected, SkillOutdated},
+		Gemini:        {StateOutdated, SkillOutdated},
+		Antigravity:   {StateNotInstalled, SkillNone},
+		ClaudeCode:    {StateNotConnected, SkillFromServer},
+		Grok:          {StateNotConnected, SkillOutdated},
 	}
 
 	statuses := f.connector.Statuses(testServer)
@@ -394,10 +409,200 @@ func TestConnector_Statuses(t *testing.T) {
 	}
 
 	for _, status := range statuses {
-		if status.State != want[status.Harness] {
-			t.Errorf("%s: state = %q (err %v), want %q", status.Harness, status.State, status.Err, want[status.Harness])
+		if got := (state{status.State, status.Skill}); got != want[status.Harness] {
+			t.Errorf("%s: state = %+v (err %v), want %+v", status.Harness, got, status.Err, want[status.Harness])
 		}
 	}
+}
+
+func TestConnector_ConnectSkill(t *testing.T) {
+	t.Parallel()
+
+	t.Run("writes the skill to the skills folder that Codex shares with other harnesses", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.install(t, Codex, "")
+
+		change := f.connect(t, Codex, false)
+
+		want := filepath.Join(f.environment.Home, ".agents", "skills", testSkill.Name, "SKILL.md")
+		if change.SkillPath != want || change.SkillUnchanged {
+			t.Fatalf("change = %+v, want the skill written to %s", change, want)
+		}
+
+		if got := readFile(t, want); got != string(testSkill.Content) {
+			t.Fatalf("SKILL.md = %q, want %q", got, testSkill.Content)
+		}
+	})
+
+	t.Run("replaces an outdated skill and keeps a current entry", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		config := f.install(t, Codex, strings.Join(tomlTable(ServerName, testServer), "\n"))
+		path := writeSkill(t, f.environment, Codex, "an old skill")
+
+		change := f.connect(t, Codex, false)
+		if !change.Unchanged || change.SkillUnchanged || change.IsUnchanged() {
+			t.Fatalf("change = %+v, want a current entry and a new skill", change)
+		}
+
+		if got := readFile(t, path); got != string(testSkill.Content) {
+			t.Fatalf("SKILL.md = %q, want the current skill", got)
+		}
+
+		for _, backup := range []string{config + backupSuffix, path + backupSuffix} {
+			if _, err := os.Stat(backup); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("connect made the backup %s: %v", backup, err)
+			}
+		}
+	})
+
+	t.Run("changes nothing when the entry and the skill are current", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.install(t, Gemini, "")
+		f.connect(t, Gemini, false)
+
+		if change := f.connect(t, Gemini, false); !change.IsUnchanged() {
+			t.Fatalf("change = %+v, want unchanged", change)
+		}
+	})
+
+	t.Run("a dry run tells where the skill goes and writes nothing", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.install(t, Codex, "")
+
+		change := f.connect(t, Codex, true)
+		if change.SkillPath == "" || change.SkillUnchanged {
+			t.Fatalf("change = %+v, want the path of the skill", change)
+		}
+
+		if _, err := os.Stat(change.SkillPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the dry run wrote the skill: %v", err)
+		}
+	})
+
+	t.Run("connects Antigravity with its own skills folder", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		config := f.install(t, Antigravity, "")
+
+		change := f.connect(t, Antigravity, false)
+
+		entry := readFile(t, config)
+		if !strings.Contains(entry, `"mcpServers"`) || !strings.Contains(entry, testServer.Command) {
+			t.Fatalf("mcp_config.json =\n%s", entry)
+		}
+
+		want := filepath.Join(f.environment.Home, ".gemini", "config", "skills", testSkill.Name, "SKILL.md")
+		if change.SkillPath != want || readFile(t, want) != string(testSkill.Content) {
+			t.Fatalf("change = %+v, want the skill in %s", change, want)
+		}
+	})
+
+	t.Run("connects Grok Build in the TOML file under GROK_HOME", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.environment.GrokHome = filepath.Join(f.environment.Home, "grok")
+		f.connector = NewConnector(f.environment, testSkill, f.claude.run, f.connector.lookPath)
+		config := f.install(t, Grok, "")
+
+		f.connect(t, Grok, false)
+
+		if got := readFile(t, config); !strings.Contains(got, "[mcp_servers.hirerelay]") {
+			t.Fatalf("config.toml =\n%s", got)
+		}
+	})
+
+	t.Run("writes a ZIP to upload for Claude Desktop, the same each time", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.install(t, ClaudeDesktop, "")
+
+		change := f.connect(t, ClaudeDesktop, false)
+
+		want := filepath.Join(f.environment.Home, "Downloads", testSkill.Name+"-skill.zip")
+		if change.SkillPath != want {
+			t.Fatalf("skill path = %q, want %q", change.SkillPath, want)
+		}
+
+		archive, err := zip.OpenReader(want)
+		if err != nil {
+			t.Fatalf("open the ZIP: %v", err)
+		}
+		t.Cleanup(func() { _ = archive.Close() })
+
+		var names []string
+		for _, file := range archive.File {
+			names = append(names, file.Name)
+		}
+
+		if got := strings.Join(names, ","); got != "hirerelay/,hirerelay/SKILL.md" {
+			t.Fatalf("ZIP files = %s, want the folder of the skill with SKILL.md", got)
+		}
+
+		if got := readZipFile(t, archive.File[1]); got != string(testSkill.Content) {
+			t.Fatalf("SKILL.md in the ZIP = %q, want %q", got, testSkill.Content)
+		}
+
+		if change := f.connect(t, ClaudeDesktop, false); !change.IsUnchanged() {
+			t.Fatalf("second change = %+v, want unchanged", change)
+		}
+	})
+
+	t.Run("writes no skill for Claude Code, which gets it from the server", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+
+		if change := f.connect(t, ClaudeCode, false); change.SkillPath != "" {
+			t.Fatalf("change = %+v, want no skill file", change)
+		}
+	})
+}
+
+func readZipFile(t *testing.T, file *zip.File) string {
+	t.Helper()
+
+	reader, err := file.Open()
+	if err != nil {
+		t.Fatalf("open %s: %v", file.Name, err)
+	}
+	defer func() { _ = reader.Close() }()
+
+	content, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("read %s: %v", file.Name, err)
+	}
+
+	return string(content)
+}
+
+func writeSkill(t *testing.T, environment Environment, name Name, content string) string {
+	t.Helper()
+
+	path, err := environment.SkillPath(name, testSkill.Name)
+	if err != nil {
+		t.Fatalf("skill path of %s: %v", name, err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("make the skills folder: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write the skill: %v", err)
+	}
+
+	return path
 }
 
 func TestEnvironment_ConfigPath(t *testing.T) {
@@ -419,7 +624,11 @@ func TestEnvironment_ConfigPath(t *testing.T) {
 			filepath.Join(home, "codex", "config.toml")},
 		{"Claude Code with CLAUDE_CONFIG_DIR", Environment{Home: home, ClaudeConfigDir: filepath.Join(home, "claude")},
 			ClaudeCode, filepath.Join(home, "claude", ".claude.json")},
-		{"Cursor", Environment{Home: home}, Cursor, filepath.Join(home, ".cursor", "mcp.json")},
+		{"Antigravity", Environment{Home: home}, Antigravity,
+			filepath.Join(home, ".gemini", "config", "mcp_config.json")},
+		{"Grok Build", Environment{Home: home}, Grok, filepath.Join(home, ".grok", "config.toml")},
+		{"Grok Build with GROK_HOME", Environment{Home: home, GrokHome: filepath.Join(home, "grok")}, Grok,
+			filepath.Join(home, "grok", "config.toml")},
 	}
 
 	for _, tt := range tests {
@@ -430,6 +639,30 @@ func TestEnvironment_ConfigPath(t *testing.T) {
 
 	if _, err := (Environment{GOOS: "linux", Home: home}).ConfigPath(ClaudeDesktop); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Claude Desktop on Linux: err = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestEnvironment_SkillPath(t *testing.T) {
+	t.Parallel()
+
+	home := filepath.Join(string(filepath.Separator)+"home", "anna")
+	environment := Environment{GOOS: "darwin", Home: home}
+	shared := filepath.Join(home, ".agents", "skills", "hirerelay", "SKILL.md")
+
+	want := map[Name]string{
+		ClaudeDesktop: filepath.Join(home, "Downloads", "hirerelay-skill.zip"),
+		Codex:         shared,
+		Gemini:        shared,
+		Antigravity:   filepath.Join(home, ".gemini", "config", "skills", "hirerelay", "SKILL.md"),
+		ClaudeCode:    "",
+		Grok:          shared,
+		Generic:       "",
+	}
+
+	for _, name := range Names() {
+		if got, err := environment.SkillPath(name, "hirerelay"); err != nil || got != want[name] {
+			t.Errorf("%s: path = %q, %v; want %q", name, got, err, want[name])
+		}
 	}
 }
 

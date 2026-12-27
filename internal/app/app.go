@@ -134,8 +134,9 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				},
 			},
 			{
-				Name:   "search",
-				Usage:  "read the career page of every company on the watchlist and save the new jobs",
+				Name: "search",
+				Usage: "read the career pages on the watchlist and the job aggregators, and save the new jobs; " +
+					"the aggregators need a saved search",
 				Before: openDatabase,
 				Action: func(ctx context.Context, _ *cli.Command) error {
 					return rp.SearchCommand().Run(ctx)
@@ -238,8 +239,8 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			},
 			{
 				Name: "connect",
-				Usage: "add hirerelay to the MCP servers of an AI harness; " +
-					"without a harness, show which harnesses have it",
+				Usage: "add hirerelay to the MCP servers of an AI harness and its skill to the skills folder of " +
+					"the harness; without a harness, show which harnesses have it",
 				Arguments: []cli.Argument{&cli.StringArg{Name: "harness", UsageText: "[harness]"}},
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "dry-run", Usage: "show the change and change nothing"},
