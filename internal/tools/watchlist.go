@@ -33,7 +33,12 @@ type noInput struct{}
 
 func listWatchlistTool(watchlistService WatchlistService) Tool {
 	listWatchlist := func(ctx context.Context, _ noInput) (watchlistOutput, error) {
-		return watchlistOf(ctx, watchlistService)
+		boards, err := watchlistService.Boards(ctx)
+		if err != nil {
+			return watchlistOutput{}, err
+		}
+
+		return watchlistOutputOf(boards), nil
 	}
 
 	return mustNewTool(Tool{
@@ -75,7 +80,12 @@ func unwatchCompanyTool(watchlistService WatchlistService) Tool {
 			return watchlistOutput{}, err
 		}
 
-		return watchlistOf(ctx, watchlistService)
+		boards, err := watchlistService.Boards(ctx)
+		if err != nil {
+			return watchlistOutput{}, err
+		}
+
+		return watchlistOutputOf(boards), nil
 	}
 
 	return mustNewTool(Tool{
@@ -87,18 +97,13 @@ func unwatchCompanyTool(watchlistService WatchlistService) Tool {
 	}, unwatchCompany)
 }
 
-func watchlistOf(ctx context.Context, watchlistService WatchlistService) (watchlistOutput, error) {
-	boards, err := watchlistService.Boards(ctx)
-	if err != nil {
-		return watchlistOutput{}, err
-	}
-
+func watchlistOutputOf(boards []domain.Board) watchlistOutput {
 	output := watchlistOutput{Boards: make([]boardSummary, len(boards))}
 	for i, board := range boards {
 		output.Boards[i] = boardSummaryOf(board)
 	}
 
-	return output, nil
+	return output
 }
 
 func boardSummaryOf(board domain.Board) boardSummary {

@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
@@ -27,26 +26,20 @@ type jobRepository interface {
 	Add(ctx context.Context, job domain.Job, payload string) (int64, bool, error)
 	Matching(ctx context.Context, filter domain.JobFilter) ([]domain.Job, error)
 	CountMatching(ctx context.Context, filter domain.JobFilter) (int, error)
+	SyncBoard(ctx context.Context, boardID int64, fetched []domain.FetchedJob) (domain.BoardSync, error)
 	ByID(ctx context.Context, id int64) (domain.Job, error)
 	Notes(ctx context.Context, jobID int64) ([]domain.Note, error)
 	StatusChanges(ctx context.Context, jobID int64) ([]domain.StatusChange, error)
 	Update(ctx context.Context, id int64, update domain.JobUpdate) error
 }
 
-// postingSource gives one posting by its URL, such as a job on a Greenhouse board.
-type postingSource interface {
-	Info() sources.Info
-	PostingIDFromURL(u *url.URL) (slug, id string, ok bool)
-	Posting(ctx context.Context, slug, id string) (sources.Posting, error)
-}
-
 type JobService struct {
 	repository jobRepository
-	sources    []postingSource
+	sources    []jobSource
 }
 
-func NewJobService(repository jobRepository, postingSources ...postingSource) *JobService {
-	return &JobService{repository: repository, sources: postingSources}
+func NewJobService(repository jobRepository, jobSources ...jobSource) *JobService {
+	return &JobService{repository: repository, sources: jobSources}
 }
 
 // AddedJob is the job that Add saved or found. Created is false if the job was there already.
@@ -114,6 +107,34 @@ func (s *JobService) Count(ctx context.Context, filter domain.JobFilter) (int, e
 		Query:    filter.Query,
 		Criteria: filter.Criteria,
 	})
+}
+
+// SearchSummaries counts the new jobs that meet the conditions of each saved search, in the order of the searches.
+func (s *JobService) SearchSummaries(
+	ctx context.Context, searches []domain.SavedSearch,
+) ([]domain.SearchSummary, error) {
+	summaries := make([]domain.SearchSummary, len(searches))
+
+	for i, search := range searches {
+		newJobs := domain.JobFilter{Statuses: []domain.JobStatus{domain.StatusNew}, Criteria: search.Criteria}
+
+		count, err := s.repository.CountMatching(ctx, newJobs)
+		if err != nil {
+			return nil, fmt.Errorf("saved search %q: %w", search.Name, err)
+		}
+
+		summaries[i] = domain.SearchSummary{Search: search, New: count}
+	}
+
+	return summaries, nil
+}
+
+// SyncBoard saves the jobs of one complete fetch of a board, then closes the open jobs of the board that the fetch did
+// not have.
+func (s *JobService) SyncBoard(
+	ctx context.Context, boardID int64, fetched []domain.FetchedJob,
+) (domain.BoardSync, error) {
+	return s.repository.SyncBoard(ctx, boardID, fetched)
 }
 
 func (s *JobService) Details(ctx context.Context, id int64) (JobDetails, error) {

@@ -54,7 +54,12 @@ type deleteSearchInput struct {
 
 func listSearchesTool(savedSearchUseCase SavedSearchUseCase) Tool {
 	listSearches := func(ctx context.Context, _ noInput) (listSearchesOutput, error) {
-		return searchesOf(ctx, savedSearchUseCase)
+		summaries, err := savedSearchUseCase.Summaries(ctx)
+		if err != nil {
+			return listSearchesOutput{}, err
+		}
+
+		return listSearchesOutputOf(summaries), nil
 	}
 
 	return mustNewTool(Tool{
@@ -120,13 +125,14 @@ func saveSearchTool(savedSearchService SavedSearchService) Tool {
 	return tool
 }
 
-func deleteSearchTool(savedSearchService SavedSearchService, savedSearchUseCase SavedSearchUseCase) Tool {
+func deleteSearchTool(savedSearchUseCase SavedSearchUseCase) Tool {
 	deleteSearch := func(ctx context.Context, input deleteSearchInput) (listSearchesOutput, error) {
-		if err := savedSearchService.Remove(ctx, input.Name); err != nil {
+		summaries, err := savedSearchUseCase.Remove(ctx, input.Name)
+		if err != nil {
 			return listSearchesOutput{}, err
 		}
 
-		return searchesOf(ctx, savedSearchUseCase)
+		return listSearchesOutputOf(summaries), nil
 	}
 
 	return mustNewTool(Tool{
@@ -137,18 +143,13 @@ func deleteSearchTool(savedSearchService SavedSearchService, savedSearchUseCase 
 	}, deleteSearch)
 }
 
-func searchesOf(ctx context.Context, savedSearchUseCase SavedSearchUseCase) (listSearchesOutput, error) {
-	summaries, err := savedSearchUseCase.Summaries(ctx)
-	if err != nil {
-		return listSearchesOutput{}, err
-	}
-
+func listSearchesOutputOf(summaries []domain.SearchSummary) listSearchesOutput {
 	output := listSearchesOutput{Searches: make([]searchSummary, len(summaries))}
 	for i, summary := range summaries {
 		output.Searches[i] = searchSummary{savedSearch: savedSearchOf(summary.Search), NewJobs: summary.New}
 	}
 
-	return output, nil
+	return output
 }
 
 func savedSearchOf(search domain.SavedSearch) savedSearch {

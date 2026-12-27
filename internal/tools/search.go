@@ -5,7 +5,7 @@ package tools
 import (
 	"context"
 
-	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
@@ -32,22 +32,14 @@ type searchJobsOutput struct {
 	Searches []searchNewJobs `json:"searches" jsonschema:"the saved searches"`
 }
 
-func searchJobsTool(searchService SearchService, savedSearchUseCase SavedSearchUseCase) Tool {
+func searchJobsTool(searchUseCase SearchUseCase) Tool {
 	searchJobs := func(ctx context.Context, _ noInput) (searchJobsOutput, error) {
-		report, err := searchService.Run(ctx)
+		report, err := searchUseCase.Run(ctx)
 		if err != nil {
 			return searchJobsOutput{}, err
 		}
 
-		summaries, err := savedSearchUseCase.Summaries(ctx)
-		if err != nil {
-			return searchJobsOutput{}, err
-		}
-
-		output := searchOutputOf(report)
-		output.Searches = searchNewJobsOf(summaries)
-
-		return output, nil
+		return searchOutputOf(report), nil
 	}
 
 	return mustNewTool(Tool{
@@ -63,15 +55,16 @@ func searchJobsTool(searchService SearchService, savedSearchUseCase SavedSearchU
 	}, searchJobs)
 }
 
-func searchOutputOf(report services.SearchReport) searchJobsOutput {
+func searchOutputOf(report usecases.SearchReport) searchJobsOutput {
 	total := report.Total()
 
 	output := searchJobsOutput{
-		Boards: make([]boardSearch, len(report.Boards)),
-		Found:  total.Found,
-		New:    total.New,
-		Closed: total.Closed,
-		Failed: report.Failed(),
+		Boards:   make([]boardSearch, len(report.Boards)),
+		Found:    total.Found,
+		New:      total.New,
+		Closed:   total.Closed,
+		Failed:   report.Failed(),
+		Searches: searchNewJobsOf(report.Searches),
 	}
 
 	for i, result := range report.Boards {
@@ -91,7 +84,7 @@ func searchOutputOf(report services.SearchReport) searchJobsOutput {
 	return output
 }
 
-func searchNewJobsOf(summaries []usecases.SearchSummary) []searchNewJobs {
+func searchNewJobsOf(summaries []domain.SearchSummary) []searchNewJobs {
 	counts := make([]searchNewJobs, len(summaries))
 	for i, summary := range summaries {
 		counts[i] = searchNewJobs{Name: summary.Search.Name, NewJobs: summary.New}

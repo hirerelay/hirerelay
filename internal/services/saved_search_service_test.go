@@ -10,12 +10,13 @@ import (
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/testsupport"
 )
 
 func newSavedSearchService(t *testing.T) *services.SavedSearchService {
 	t.Helper()
 
-	return services.NewSavedSearchService(repositories.NewSavedSearchRepository(openDatabase(t)))
+	return services.NewSavedSearchService(repositories.NewSavedSearchRepository(testsupport.OpenDatabase(t)))
 }
 
 func saveSearch(t *testing.T, searchService *services.SavedSearchService, name string, criteria domain.JobCriteria) {

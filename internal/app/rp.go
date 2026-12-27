@@ -51,10 +51,10 @@ type ResourceProvider struct {
 	savedSearchRepository *repositories.SavedSearchRepository
 	jobService            *services.JobService
 	watchlistService      *services.WatchlistService
-	searchService         *services.SearchService
 	savedSearchService    *services.SavedSearchService
 	jobUseCase            *usecases.JobUseCase
 	savedSearchUseCase    *usecases.SavedSearchUseCase
+	searchUseCase         *usecases.SearchUseCase
 	mcpServer             *mcpsdk.Server
 
 	initCommand          *commands.InitCommand
@@ -166,23 +166,6 @@ func (rp *ResourceProvider) WatchlistService() *services.WatchlistService {
 	return rp.watchlistService
 }
 
-func (rp *ResourceProvider) SearchService() *services.SearchService {
-	if rp.searchService == nil {
-		rp.searchService = services.NewSearchService(
-			rp.BoardRepository(),
-			rp.JobRepository(),
-			services.DefaultFetchPolicy(),
-			rp.logger,
-			rp.GreenhouseSource(),
-			rp.LeverSource(),
-			rp.LeverEUSource(),
-			rp.AshbySource(),
-		)
-	}
-
-	return rp.searchService
-}
-
 func (rp *ResourceProvider) JobRepository() *repositories.JobRepository {
 	if rp.jobRepository == nil {
 		rp.jobRepository = repositories.NewJobRepository(rp.database)
@@ -237,13 +220,27 @@ func (rp *ResourceProvider) SavedSearchUseCase() *usecases.SavedSearchUseCase {
 	return rp.savedSearchUseCase
 }
 
+func (rp *ResourceProvider) SearchUseCase() *usecases.SearchUseCase {
+	if rp.searchUseCase == nil {
+		rp.searchUseCase = usecases.NewSearchUseCase(
+			rp.WatchlistService(),
+			rp.JobService(),
+			rp.SavedSearchService(),
+			usecases.DefaultFetchPolicy(),
+			rp.logger,
+		)
+	}
+
+	return rp.searchUseCase
+}
+
 func (rp *ResourceProvider) MCPServer() *mcpsdk.Server {
 	if rp.mcpServer == nil {
 		registry := tools.New(
 			rp.JobService(),
 			rp.JobUseCase(),
 			rp.WatchlistService(),
-			rp.SearchService(),
+			rp.SearchUseCase(),
 			rp.SavedSearchService(),
 			rp.SavedSearchUseCase(),
 		)
@@ -288,7 +285,7 @@ func (rp *ResourceProvider) JobCommand() *commands.JobCommand {
 
 func (rp *ResourceProvider) SearchCommand() *commands.SearchCommand {
 	if rp.searchCommand == nil {
-		rp.searchCommand = commands.NewSearchCommand(rp.SearchService(), rp.SavedSearchUseCase(), rp.stdout)
+		rp.searchCommand = commands.NewSearchCommand(rp.SearchUseCase(), rp.stdout)
 	}
 
 	return rp.searchCommand

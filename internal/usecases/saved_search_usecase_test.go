@@ -3,11 +3,14 @@
 package usecases_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/internal/repositories"
 )
 
 func TestSavedSearchUseCase_Summaries(t *testing.T) {
@@ -53,6 +56,36 @@ func TestSavedSearchUseCase_Summaries(t *testing.T) {
 		summaries, err := newFixture(t).savedSearchUseCase.Summaries(t.Context())
 		if err != nil || len(summaries) != 0 {
 			t.Fatalf("Summaries = %+v, %v; want none", summaries, err)
+		}
+	})
+}
+
+func TestSavedSearchUseCase_Remove(t *testing.T) {
+	t.Parallel()
+
+	t.Run("removes the search and gives the summaries of the searches that stay", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		f.saveSearch(t, "remote", domain.JobCriteria{Workplaces: []domain.Workplace{domain.WorkplaceRemote}})
+		f.saveSearch(t, "cyprus", domain.JobCriteria{Locations: []string{"Cyprus"}})
+		f.addJob(t, "1", "Designer", "Limassol, Cyprus")
+
+		summaries, err := f.savedSearchUseCase.Remove(t.Context(), "REMOTE")
+		if err != nil || len(summaries) != 1 || summaries[0].Search.Name != "cyprus" || summaries[0].New != 1 {
+			t.Fatalf("Remove = %+v, %v; want only cyprus with 1 new job", summaries, err)
+		}
+	})
+
+	t.Run("an unknown name gives the names of the saved searches", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		f.saveSearch(t, "cyprus", domain.JobCriteria{Locations: []string{"Cyprus"}})
+
+		_, err := f.savedSearchUseCase.Remove(t.Context(), "remote")
+		if !errors.Is(err, repositories.ErrNotFound) || !strings.Contains(err.Error(), "cyprus") {
+			t.Fatalf("Remove: err = %v, want ErrNotFound with the names of the saved searches", err)
 		}
 	})
 }

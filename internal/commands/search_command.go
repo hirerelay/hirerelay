@@ -15,19 +15,16 @@ var ErrSearchIncomplete = errors.New("the search could not read some boards")
 // SearchCommand reads every board on the watchlist and reports what it found, then the number of new jobs of each
 // saved search. If a board fails, SearchCommand reports the others and then returns an error.
 type SearchCommand struct {
-	searchService      SearchService
-	savedSearchUseCase SavedSearchUseCase
-	out                io.Writer
+	searchUseCase SearchUseCase
+	out           io.Writer
 }
 
-func NewSearchCommand(
-	searchService SearchService, savedSearchUseCase SavedSearchUseCase, out io.Writer,
-) *SearchCommand {
-	return &SearchCommand{searchService: searchService, savedSearchUseCase: savedSearchUseCase, out: out}
+func NewSearchCommand(searchUseCase SearchUseCase, out io.Writer) *SearchCommand {
+	return &SearchCommand{searchUseCase: searchUseCase, out: out}
 }
 
 func (c *SearchCommand) Run(ctx context.Context) error {
-	report, err := c.searchService.Run(ctx)
+	report, err := c.searchUseCase.Run(ctx)
 	if err != nil {
 		return err
 	}
@@ -63,12 +60,7 @@ func (c *SearchCommand) Run(ctx context.Context) error {
 	p.printf("\nFound %d jobs: %d new, %d closed.", total.Found, total.New, total.Closed)
 	p.printf(" Read them with: hirerelay jobs\n")
 
-	summaries, err := c.savedSearchUseCase.Summaries(ctx)
-	if err != nil {
-		return err
-	}
-
-	printSearchSummaries(p, summaries)
+	printSearchSummaries(p, report.Searches)
 
 	if p.err != nil {
 		return p.err

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-package services_test
+package usecases_test
 
 import (
 	"errors"
@@ -14,10 +14,12 @@ import (
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/testsupport"
+	"github.com/hirerelay/hirerelay/internal/usecases"
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-var testFetchPolicy = services.FetchPolicy{
+var testFetchPolicy = usecases.FetchPolicy{
 	Workers:      2,
 	Attempts:     3,
 	FirstDelay:   time.Millisecond,
@@ -26,33 +28,38 @@ var testFetchPolicy = services.FetchPolicy{
 }
 
 type searchFixture struct {
-	searchService    *services.SearchService
-	watchlistService *services.WatchlistService
-	jobRepository    *repositories.JobRepository
-	source           *fakeSource
+	searchUseCase      *usecases.SearchUseCase
+	watchlistService   *services.WatchlistService
+	savedSearchService *services.SavedSearchService
+	jobRepository      *repositories.JobRepository
+	source             *testsupport.FakeSource
 }
 
 func newSearchFixture(t *testing.T) searchFixture {
 	t.Helper()
 
-	database := openDatabase(t)
-	source := newFakeSource()
-	boardRepository := repositories.NewBoardRepository(database)
+	database := testsupport.OpenDatabase(t)
+	source := testsupport.NewFakeSource()
 	jobRepository := repositories.NewJobRepository(database)
+	jobService := services.NewJobService(jobRepository)
+	watchlistService := services.NewWatchlistService(repositories.NewBoardRepository(database), source)
+	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
+	logger := slog.New(slog.DiscardHandler)
 
 	return searchFixture{
-		searchService: services.NewSearchService(
-			boardRepository, jobRepository, testFetchPolicy, slog.New(slog.DiscardHandler), source),
-		watchlistService: services.NewWatchlistService(boardRepository, source),
-		jobRepository:    jobRepository,
-		source:           source,
+		searchUseCase: usecases.NewSearchUseCase(
+			watchlistService, jobService, savedSearchService, testFetchPolicy, logger),
+		watchlistService:   watchlistService,
+		savedSearchService: savedSearchService,
+		jobRepository:      jobRepository,
+		source:             source,
 	}
 }
 
 func (f searchFixture) watch(t *testing.T, slug, company string, postings ...sources.Posting) domain.Board {
 	t.Helper()
 
-	f.source.addBoard(slug, company, postings...)
+	f.source.AddBoard(slug, company, postings...)
 
 	board, err := f.watchlistService.Add(t.Context(), "fake:"+slug)
 	if err != nil {
@@ -62,10 +69,10 @@ func (f searchFixture) watch(t *testing.T, slug, company string, postings ...sou
 	return board
 }
 
-func (f searchFixture) run(t *testing.T) services.SearchReport {
+func (f searchFixture) run(t *testing.T) usecases.SearchReport {
 	t.Helper()
 
-	report, err := f.searchService.Run(t.Context())
+	report, err := f.searchUseCase.Run(t.Context())
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -86,7 +93,7 @@ func (f searchFixture) jobs(t *testing.T) []domain.Job {
 	return jobs
 }
 
-func TestSearchService_Run(t *testing.T) {
+func TestSearchUseCase_Run(t *testing.T) {
 	t.Parallel()
 
 	t.Run("an empty watchlist gives an empty report", func(t *testing.T) {
@@ -101,8 +108,14 @@ func TestSearchService_Run(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
-		f.watch(t, "acme", "Acme", fakePosting("1", "Go developer"), fakePosting("2", "Designer"))
-		f.watch(t, "zeta", "Zeta", fakePosting("3", "Tester"))
+		f.watch(
+			t,
+			"acme",
+			"Acme",
+			testsupport.FakePosting("1", "Go developer"),
+			testsupport.FakePosting("2", "Designer"),
+		)
+		f.watch(t, "zeta", "Zeta", testsupport.FakePosting("3", "Tester"))
 
 		report := f.run(t)
 		if got, want := report.Total(), (domain.BoardSync{Found: 3, New: 3}); got != want || report.Failed() != 0 {
@@ -127,9 +140,9 @@ func TestSearchService_Run(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
-		withCompany := fakePosting("2", "Designer")
+		withCompany := testsupport.FakePosting("2", "Designer")
 		withCompany.Company = "Acme Labs"
-		f.watch(t, "acme", "Acme", fakePosting("1", "Go developer"), withCompany)
+		f.watch(t, "acme", "Acme", testsupport.FakePosting("1", "Go developer"), withCompany)
 		f.run(t)
 
 		companies := map[string]string{}
@@ -146,12 +159,17 @@ func TestSearchService_Run(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
-		f.watch(t, "acme", "Acme", fakePosting("1", "Go developer"))
-		f.watch(t, "zeta", "Zeta", fakePosting("2", "Tester"))
+		f.watch(t, "acme", "Acme", testsupport.FakePosting("1", "Go developer"))
+		f.watch(t, "zeta", "Zeta", testsupport.FakePosting("2", "Tester"))
 		f.run(t)
 
-		f.source.fail("acme", errors.New("connection reset"))
-		f.source.addBoard("zeta", "Zeta", fakePosting("2", "Tester"), fakePosting("3", "Designer"))
+		f.source.Fail("acme", errors.New("connection reset"))
+		f.source.AddBoard(
+			"zeta",
+			"Zeta",
+			testsupport.FakePosting("2", "Tester"),
+			testsupport.FakePosting("3", "Designer"),
+		)
 
 		report := f.run(t)
 		if report.Failed() != 1 || report.Total() != (domain.BoardSync{Found: 2, New: 1}) {
@@ -181,14 +199,43 @@ func TestSearchService_Run(t *testing.T) {
 		}
 	})
 
+	t.Run("the report counts the new jobs of each saved search after the boards", func(t *testing.T) {
+		t.Parallel()
+
+		f := newSearchFixture(t)
+		f.watch(
+			t,
+			"acme",
+			"Acme",
+			testsupport.FakePosting("1", "Go Developer"),
+			testsupport.FakePosting("2", "Designer"),
+		)
+
+		_, _, err := f.savedSearchService.Save(t.Context(), "go", domain.JobCriteria{Titles: []string{"go developer"}})
+		if err != nil {
+			t.Fatalf("save search: %v", err)
+		}
+
+		report := f.run(t)
+		if len(report.Searches) != 1 || report.Searches[0].Search.Name != "go" || report.Searches[0].New != 1 {
+			t.Fatalf("searches = %+v, want go with 1 new job", report.Searches)
+		}
+	})
+
 	t.Run("a job that left its board is closed", func(t *testing.T) {
 		t.Parallel()
 
 		f := newSearchFixture(t)
-		f.watch(t, "acme", "Acme", fakePosting("1", "Go developer"), fakePosting("2", "Designer"))
+		f.watch(
+			t,
+			"acme",
+			"Acme",
+			testsupport.FakePosting("1", "Go developer"),
+			testsupport.FakePosting("2", "Designer"),
+		)
 		f.run(t)
 
-		f.source.addBoard("acme", "Acme", fakePosting("2", "Designer"))
+		f.source.AddBoard("acme", "Acme", testsupport.FakePosting("2", "Designer"))
 
 		if total := f.run(t).Total(); total != (domain.BoardSync{Found: 1, Closed: 1}) {
 			t.Fatalf("total = %+v", total)
@@ -196,7 +243,7 @@ func TestSearchService_Run(t *testing.T) {
 	})
 }
 
-func TestSearchService_Retries(t *testing.T) {
+func TestSearchUseCase_Retries(t *testing.T) {
 	t.Parallel()
 
 	resetErr := &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}
@@ -266,12 +313,12 @@ func TestSearchService_Retries(t *testing.T) {
 			t.Parallel()
 
 			f := newSearchFixture(t)
-			f.watch(t, "acme", "Acme", fakePosting("1", "Go developer"))
-			f.source.failFor("acme", tt.err, tt.failures)
+			f.watch(t, "acme", "Acme", testsupport.FakePosting("1", "Go developer"))
+			f.source.FailFor("acme", tt.err, tt.failures)
 
 			report := f.run(t)
 
-			if calls := f.source.postingCalls("acme"); calls != tt.wantCalls {
+			if calls := f.source.PostingCalls("acme"); calls != tt.wantCalls {
 				t.Errorf("calls = %d, want %d", calls, tt.wantCalls)
 			}
 

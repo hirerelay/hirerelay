@@ -10,7 +10,6 @@ import (
 	"text/tabwriter"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
-	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
 const (
@@ -112,7 +111,7 @@ func (c *RemoveSearchCommand) Run(ctx context.Context, name string) error {
 	return err
 }
 
-func printSearchSummaries(p *printer, summaries []usecases.SearchSummary) {
+func printSearchSummaries(p *printer, summaries []domain.SearchSummary) {
 	if len(summaries) == 0 {
 		return
 	}

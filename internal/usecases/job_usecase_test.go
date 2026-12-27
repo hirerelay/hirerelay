@@ -4,15 +4,13 @@ package usecases_test
 
 import (
 	"errors"
-	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/hirerelay/hirerelay/internal/db"
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/testsupport"
 	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
@@ -27,17 +25,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 
-	database, err := db.Open(t.Context(), slog.New(slog.DiscardHandler), filepath.Join(t.TempDir(), "hirerelay.db"))
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close database: %v", err)
-		}
-	})
-
+	database := testsupport.OpenDatabase(t)
 	jobRepository := repositories.NewJobRepository(database)
 	jobService := services.NewJobService(jobRepository)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))

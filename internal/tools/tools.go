@@ -41,7 +41,7 @@ func New(
 	jobService JobService,
 	jobUseCase JobUseCase,
 	watchlistService WatchlistService,
-	searchService SearchService,
+	searchUseCase SearchUseCase,
 	savedSearchService SavedSearchService,
 	savedSearchUseCase SavedSearchUseCase,
 ) []Tool {
@@ -50,13 +50,13 @@ func New(
 		getJobTool(jobService),
 		updateJobTool(jobService),
 		addJobTool(jobService),
-		searchJobsTool(searchService, savedSearchUseCase),
+		searchJobsTool(searchUseCase),
 		listWatchlistTool(watchlistService),
 		watchCompanyTool(watchlistService),
 		unwatchCompanyTool(watchlistService),
 		listSearchesTool(savedSearchUseCase),
 		saveSearchTool(savedSearchService),
-		deleteSearchTool(savedSearchService, savedSearchUseCase),
+		deleteSearchTool(savedSearchUseCase),
 	}
 }
 

@@ -10,16 +10,17 @@ import (
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/testsupport"
 	"github.com/hirerelay/hirerelay/sources"
 )
 
-func newServiceWithSource(t *testing.T) (*services.JobService, *repositories.JobRepository, *fakeSource) {
+func newServiceWithSource(t *testing.T) (*services.JobService, *repositories.JobRepository, *testsupport.FakeSource) {
 	t.Helper()
 
-	database := openDatabase(t)
+	database := testsupport.OpenDatabase(t)
 	repository := repositories.NewJobRepository(database)
-	source := newFakeSource()
-	source.addBoard("acme", "Acme", fakePosting("7", "Go Developer"))
+	source := testsupport.NewFakeSource()
+	source.AddBoard("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
 
 	return services.NewJobService(repository, source), repository, source
 }
@@ -142,7 +143,7 @@ func TestJobService_Add(t *testing.T) {
 		t.Parallel()
 
 		jobService, _, source := newServiceWithSource(t)
-		source.fail("acme", errors.New("connection reset"))
+		source.Fail("acme", errors.New("connection reset"))
 
 		_, err := jobService.Add(t.Context(), domain.ManualJob{URL: postingURL, Title: "Go Developer"})
 		if err == nil || !strings.Contains(err.Error(), "connection reset") {

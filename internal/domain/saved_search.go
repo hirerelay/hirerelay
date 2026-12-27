@@ -142,6 +142,13 @@ type SavedSearch struct {
 	UpdatedAt time.Time
 }
 
+// SearchSummary is a saved search and the number of its jobs with the status new, that is, the jobs that the user did
+// not look at yet.
+type SearchSummary struct {
+	Search SavedSearch
+	New    int
+}
+
 // NewSavedSearch makes a search that is not saved yet. It removes the spaces around the name and the phrases, and it
 // removes empty and repeated phrases. An empty Match means MatchAny.
 func NewSavedSearch(name string, criteria JobCriteria) (SavedSearch, error) {
