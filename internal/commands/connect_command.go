@@ -50,6 +50,7 @@ func (c *ConnectCommand) Run(ctx context.Context, harnessName string, dryRun boo
 		p.printf("Add this entry to the MCP servers of your client:\n\n%s", change.Entry)
 	case change.IsUnchanged():
 		p.printf("%s is connected already%s.\n", name.Title(), where(change))
+		printUploadHint(p, change)
 	case dryRun:
 		printDryRun(p, change)
 	default:
@@ -65,7 +66,7 @@ func (c *ConnectCommand) printStatuses(server harness.Server) error {
 	rows.printf("HARNESS\tSTATUS\tSKILL\tCONFIGURATION\n")
 
 	for _, status := range c.connector.Statuses(server) {
-		rows.printf("%s\t%s\t%s\t%s\n", status.Harness, stateText(status), skillText(status.Skill), status.Path)
+		rows.printf("%s\t%s\t%s\t%s\n", status.Harness, stateText(status), skillText(status), status.Path)
 	}
 
 	if rows.err != nil {
@@ -104,7 +105,17 @@ func printChange(p *printer, change harness.Change) {
 		p.printf("\nWrote the hirerelay skill to %s\n", change.SkillPath)
 	}
 
+	printUploadHint(p, change)
 	p.printf("\n%s\n", reloadHint(change.Harness))
+}
+
+func printUploadHint(p *printer, change harness.Change) {
+	if change.SkillPath == "" || !change.Harness.TakesSkillUpload() {
+		return
+	}
+
+	p.printf("%s takes a skill only as an upload. To add the hirerelay skill, select Customize, then Skills, then "+
+		"Add and Upload skill, and choose %s\n", change.Harness.Title(), change.SkillPath)
 }
 
 func printDryRun(p *printer, change harness.Change) {
@@ -168,9 +179,13 @@ func stateText(status harness.Status) string {
 	return string(status.State)
 }
 
-func skillText(state harness.SkillState) string {
-	switch state {
+func skillText(status harness.Status) string {
+	switch status.Skill {
 	case harness.SkillCurrent:
+		if status.Harness.TakesSkillUpload() {
+			return "ZIP to upload"
+		}
+
 		return "installed"
 	case harness.SkillOutdated:
 		return "outdated; run connect again"
@@ -182,7 +197,7 @@ func skillText(state harness.SkillState) string {
 		return "-"
 	}
 
-	return string(state)
+	return string(status.Skill)
 }
 
 func reloadHint(name harness.Name) string {

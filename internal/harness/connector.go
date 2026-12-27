@@ -32,24 +32,6 @@ const (
 	StateUnsupported  State = "unsupported"
 )
 
-// SkillState tells if the skills folder of a harness has the current hirerelay skill. SkillFromServer means that the
-// harness gets the skill from the MCP server, and SkillNone that the harness has no skills folder.
-type SkillState string
-
-const (
-	SkillNone       SkillState = "none"
-	SkillCurrent    SkillState = "current"
-	SkillOutdated   SkillState = "outdated"
-	SkillMissing    SkillState = "missing"
-	SkillFromServer SkillState = "from-server"
-)
-
-// Skill is the Agent Skill that Connect writes to the skills folder of a harness, in a folder named after the skill.
-type Skill struct {
-	Name    string
-	Content []byte
-}
-
 type Status struct {
 	Harness   Name
 	Path      string
@@ -170,6 +152,11 @@ func (c *Connector) skillState(name Name) (string, SkillState, error) {
 		return "", SkillNone, err
 	}
 
+	want, err := skillContent(name, c.skill)
+	if err != nil {
+		return path, SkillNone, err
+	}
+
 	content, err := readOptionalFile(path)
 
 	switch {
@@ -177,7 +164,7 @@ func (c *Connector) skillState(name Name) (string, SkillState, error) {
 		return path, SkillNone, fmt.Errorf("read %s: %w", path, err)
 	case content == nil:
 		return path, SkillMissing, nil
-	case bytes.Equal(content, c.skill.Content):
+	case bytes.Equal(content, want):
 		return path, SkillCurrent, nil
 	default:
 		return path, SkillOutdated, nil
@@ -269,23 +256,28 @@ func (c *Connector) connectFile(name Name, path string, server Server, dryRun bo
 	}
 
 	if change.SkillPath != "" && !change.SkillUnchanged {
-		return change, c.writeSkill(change.SkillPath)
+		return change, c.writeSkill(name, change.SkillPath)
 	}
 
 	return change, nil
 }
 
-func (c *Connector) writeSkill(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("make the folder of the skill: %w", err)
-	}
-
-	path, err := resolveLink(path)
+func (c *Connector) writeSkill(name Name, path string) error {
+	content, err := skillContent(name, c.skill)
 	if err != nil {
 		return err
 	}
 
-	return writeWithBackup(path, "", nil, c.skill.Content)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("make the folder of the skill: %w", err)
+	}
+
+	path, err = resolveLink(path)
+	if err != nil {
+		return err
+	}
+
+	return writeWithBackup(path, "", nil, content)
 }
 
 func (c *Connector) connectClaudeCode(ctx context.Context, path string, server Server, dryRun bool) (Change, error) {

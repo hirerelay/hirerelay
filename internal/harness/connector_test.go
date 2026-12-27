@@ -3,8 +3,10 @@
 package harness
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -519,6 +521,43 @@ func TestConnector_ConnectSkill(t *testing.T) {
 		}
 	})
 
+	t.Run("writes a ZIP to upload for Claude Desktop, the same each time", func(t *testing.T) {
+		t.Parallel()
+
+		f := newConnectorFixture(t, "darwin")
+		f.install(t, ClaudeDesktop, "")
+
+		change := f.connect(t, ClaudeDesktop, false)
+
+		want := filepath.Join(f.environment.Home, "Downloads", testSkill.Name+"-skill.zip")
+		if change.SkillPath != want {
+			t.Fatalf("skill path = %q, want %q", change.SkillPath, want)
+		}
+
+		archive, err := zip.OpenReader(want)
+		if err != nil {
+			t.Fatalf("open the ZIP: %v", err)
+		}
+		t.Cleanup(func() { _ = archive.Close() })
+
+		var names []string
+		for _, file := range archive.File {
+			names = append(names, file.Name)
+		}
+
+		if got := strings.Join(names, ","); got != "hirerelay/,hirerelay/SKILL.md" {
+			t.Fatalf("ZIP files = %s, want the folder of the skill with SKILL.md", got)
+		}
+
+		if got := readZipFile(t, archive.File[1]); got != string(testSkill.Content) {
+			t.Fatalf("SKILL.md in the ZIP = %q, want %q", got, testSkill.Content)
+		}
+
+		if change := f.connect(t, ClaudeDesktop, false); !change.IsUnchanged() {
+			t.Fatalf("second change = %+v, want unchanged", change)
+		}
+	})
+
 	t.Run("writes no skill for Claude Code, which gets it from the server", func(t *testing.T) {
 		t.Parallel()
 
@@ -528,6 +567,23 @@ func TestConnector_ConnectSkill(t *testing.T) {
 			t.Fatalf("change = %+v, want no skill file", change)
 		}
 	})
+}
+
+func readZipFile(t *testing.T, file *zip.File) string {
+	t.Helper()
+
+	reader, err := file.Open()
+	if err != nil {
+		t.Fatalf("open %s: %v", file.Name, err)
+	}
+	defer func() { _ = reader.Close() }()
+
+	content, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("read %s: %v", file.Name, err)
+	}
+
+	return string(content)
 }
 
 func writeSkill(t *testing.T, environment Environment, name Name, content string) string {
@@ -594,7 +650,7 @@ func TestEnvironment_SkillPath(t *testing.T) {
 	shared := filepath.Join(home, ".agents", "skills", "hirerelay", "SKILL.md")
 
 	want := map[Name]string{
-		ClaudeDesktop: "",
+		ClaudeDesktop: filepath.Join(home, "Downloads", "hirerelay-skill.zip"),
 		Codex:         shared,
 		Gemini:        shared,
 		Antigravity:   filepath.Join(home, ".gemini", "config", "skills", "hirerelay", "SKILL.md"),

@@ -180,6 +180,20 @@ func TestConnectCommand(t *testing.T) {
 		requireLines(t, out, "would write the hirerelay skill to "+change.SkillPath, "Nothing changed.")
 	})
 
+	t.Run("Claude Desktop tells how to upload the skill", func(t *testing.T) {
+		t.Parallel()
+
+		zipPath := "/Users/anna/Downloads/hirerelay-skill.zip"
+		change := harness.Change{Path: fileChange.Path, Unchanged: true, SkillPath: zipPath, SkillUnchanged: true}
+
+		out, err := runConnect(t, &fixedConnector{change: change}, "claude-desktop", false)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+
+		requireLines(t, out, "Claude Desktop is connected already", "Upload skill, and choose "+zipPath)
+	})
+
 	t.Run("an unknown harness names the valid ones", func(t *testing.T) {
 		t.Parallel()
 

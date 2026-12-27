@@ -144,20 +144,28 @@ func (e Environment) ConfigPath(name Name) (string, error) {
 	return "", fmt.Errorf("%w %q", ErrUnknownHarness, name)
 }
 
-// SkillPath gives the SKILL.md of the skill in the skills folder of the user that the harness reads, or "" for a
-// harness without such a folder. Codex, Gemini CLI and Grok Build read the same folder, ~/.agents/skills. Claude Code
-// gets the skill from the MCP server, and Claude Desktop takes a skill only as an upload.
+// SkillPath gives the file of the skill that connect writes for the harness, or "" for a harness that needs no file.
+// For most harnesses it is the SKILL.md in the skills folder of the user; Codex, Gemini CLI and Grok Build read the
+// same folder, ~/.agents/skills. Claude Desktop takes a skill only as an upload, so its file is a ZIP in the Downloads
+// folder. Claude Code gets the skill from the MCP server.
 func (e Environment) SkillPath(name Name, skill string) (string, error) {
 	switch name {
 	case Codex, Gemini, Grok:
 		return e.homePath(".agents", "skills", skill, "SKILL.md")
 	case Antigravity:
 		return e.homePath(".gemini", "config", "skills", skill, "SKILL.md")
-	case ClaudeDesktop, ClaudeCode, Generic:
+	case ClaudeDesktop:
+		return e.homePath("Downloads", skill+"-skill.zip")
+	case ClaudeCode, Generic:
 		return "", nil
 	}
 
 	return "", fmt.Errorf("%w %q", ErrUnknownHarness, name)
+}
+
+// TakesSkillUpload tells that the harness takes a skill only as a file that the user uploads.
+func (n Name) TakesSkillUpload() bool {
+	return n == ClaudeDesktop
 }
 
 func (e Environment) claudeDesktopPath() (string, error) {
