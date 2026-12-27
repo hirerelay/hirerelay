@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package harness connects hirerelay to AI harnesses. It knows where each harness keeps its MCP servers and changes
-// only the hirerelay entry there.
+// Package harness connects hirerelay to AI harnesses. It knows where each harness keeps its MCP servers and its skills,
+// and changes only the hirerelay entry and the hirerelay skill there.
 package harness
 
 import (
@@ -24,8 +24,9 @@ const (
 	ClaudeDesktop Name = "claude-desktop"
 	Codex         Name = "codex"
 	Gemini        Name = "gemini"
+	Antigravity   Name = "antigravity"
 	ClaudeCode    Name = "claude-code"
-	Cursor        Name = "cursor"
+	Grok          Name = "grok"
 	Generic       Name = "generic"
 )
 
@@ -34,7 +35,7 @@ var (
 	ErrUnsupported    = errors.New("not available on this computer")
 )
 
-var names = []Name{ClaudeDesktop, Codex, Gemini, ClaudeCode, Cursor, Generic}
+var names = []Name{ClaudeDesktop, Codex, Gemini, Antigravity, ClaudeCode, Grok, Generic}
 
 func Names() []Name {
 	return slices.Clone(names)
@@ -67,10 +68,12 @@ func (n Name) Title() string {
 		return "Codex"
 	case Gemini:
 		return "Gemini CLI"
+	case Antigravity:
+		return "Antigravity"
 	case ClaudeCode:
 		return "Claude Code"
-	case Cursor:
-		return "Cursor"
+	case Grok:
+		return "Grok Build"
 	case Generic:
 		return "an MCP client"
 	}
@@ -91,6 +94,7 @@ type Environment struct {
 	AppData         string
 	CodexHome       string
 	ClaudeConfigDir string
+	GrokHome        string
 }
 
 func CurrentEnvironment() Environment {
@@ -102,6 +106,7 @@ func CurrentEnvironment() Environment {
 		AppData:         os.Getenv("APPDATA"),
 		CodexHome:       os.Getenv("CODEX_HOME"),
 		ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"),
+		GrokHome:        os.Getenv("GROK_HOME"),
 	}
 }
 
@@ -118,15 +123,37 @@ func (e Environment) ConfigPath(name Name) (string, error) {
 		return e.homePath(".codex", "config.toml")
 	case Gemini:
 		return e.homePath(".gemini", "settings.json")
+	case Antigravity:
+		return e.homePath(".gemini", "config", "mcp_config.json")
 	case ClaudeCode:
 		if e.ClaudeConfigDir != "" {
 			return filepath.Join(e.ClaudeConfigDir, ".claude.json"), nil
 		}
 
 		return e.homePath(".claude.json")
-	case Cursor:
-		return e.homePath(".cursor", "mcp.json")
+	case Grok:
+		if e.GrokHome != "" {
+			return filepath.Join(e.GrokHome, "config.toml"), nil
+		}
+
+		return e.homePath(".grok", "config.toml")
 	case Generic:
+		return "", nil
+	}
+
+	return "", fmt.Errorf("%w %q", ErrUnknownHarness, name)
+}
+
+// SkillPath gives the SKILL.md of the skill in the skills folder of the user that the harness reads, or "" for a
+// harness without such a folder. Codex, Gemini CLI and Grok Build read the same folder, ~/.agents/skills. Claude Code
+// gets the skill from the MCP server, and Claude Desktop takes a skill only as an upload.
+func (e Environment) SkillPath(name Name, skill string) (string, error) {
+	switch name {
+	case Codex, Gemini, Grok:
+		return e.homePath(".agents", "skills", skill, "SKILL.md")
+	case Antigravity:
+		return e.homePath(".gemini", "config", "skills", skill, "SKILL.md")
+	case ClaudeDesktop, ClaudeCode, Generic:
 		return "", nil
 	}
 

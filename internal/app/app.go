@@ -239,8 +239,8 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			},
 			{
 				Name: "connect",
-				Usage: "add hirerelay to the MCP servers of an AI harness; " +
-					"without a harness, show which harnesses have it",
+				Usage: "add hirerelay to the MCP servers of an AI harness and its skill to the skills folder of " +
+					"the harness; without a harness, show which harnesses have it",
 				Arguments: []cli.Argument{&cli.StringArg{Name: "harness", UsageText: "[harness]"}},
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "dry-run", Usage: "show the change and change nothing"},

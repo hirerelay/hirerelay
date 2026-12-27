@@ -3,6 +3,7 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,22 +32,51 @@ const (
 	StateUnsupported  State = "unsupported"
 )
 
+// SkillState tells if the skills folder of a harness has the current hirerelay skill. SkillFromServer means that the
+// harness gets the skill from the MCP server, and SkillNone that the harness has no skills folder.
+type SkillState string
+
+const (
+	SkillNone       SkillState = "none"
+	SkillCurrent    SkillState = "current"
+	SkillOutdated   SkillState = "outdated"
+	SkillMissing    SkillState = "missing"
+	SkillFromServer SkillState = "from-server"
+)
+
+// Skill is the Agent Skill that Connect writes to the skills folder of a harness, in a folder named after the skill.
+type Skill struct {
+	Name    string
+	Content []byte
+}
+
 type Status struct {
-	Harness Name
-	Path    string
-	State   State
-	Err     error
+	Harness   Name
+	Path      string
+	State     State
+	SkillPath string
+	Skill     SkillState
+	Err       error
 }
 
 // Change tells what Connect did, or what it would do in a dry run. Path is the configuration file, and Backup is the
-// copy of the file before the change. Commands are the programs that Connect runs instead of a file change.
+// copy of the file before the change. Commands are the programs that Connect runs instead of a file change. SkillPath
+// is the SKILL.md that Connect writes, or "" for a harness without a skills folder. Unchanged and SkillUnchanged tell
+// that the entry and the skill were current already.
 type Change struct {
-	Harness   Name
-	Path      string
-	Backup    string
-	Entry     string
-	Commands  [][]string
-	Unchanged bool
+	Harness        Name
+	Path           string
+	Backup         string
+	Entry          string
+	Commands       [][]string
+	Unchanged      bool
+	SkillPath      string
+	SkillUnchanged bool
+}
+
+// IsUnchanged tells that Connect found the entry and the skill current, so it changed nothing.
+func (c Change) IsUnchanged() bool {
+	return c.Unchanged && (c.SkillPath == "" || c.SkillUnchanged)
 }
 
 // CommandFunc runs a program and gives its combined output.
@@ -59,12 +89,13 @@ type LookPathFunc func(file string) (string, error)
 // harness. For Claude Code it runs the claude command, because Claude Code keeps its state in the same file.
 type Connector struct {
 	environment Environment
+	skill       Skill
 	runCommand  CommandFunc
 	lookPath    LookPathFunc
 }
 
-func NewConnector(environment Environment, runCommand CommandFunc, lookPath LookPathFunc) *Connector {
-	return &Connector{environment: environment, runCommand: runCommand, lookPath: lookPath}
+func NewConnector(environment Environment, skill Skill, runCommand CommandFunc, lookPath LookPathFunc) *Connector {
+	return &Connector{environment: environment, skill: skill, runCommand: runCommand, lookPath: lookPath}
 }
 
 // Statuses gives the state of every harness except Generic. It does not change any file.
@@ -83,10 +114,10 @@ func (c *Connector) Statuses(server Server) []Status {
 func (c *Connector) status(name Name, server Server) Status {
 	path, err := c.environment.ConfigPath(name)
 	if errors.Is(err, ErrUnsupported) {
-		return Status{Harness: name, State: StateUnsupported, Err: err}
+		return Status{Harness: name, State: StateUnsupported, Skill: SkillNone, Err: err}
 	}
 
-	status := Status{Harness: name, Path: path}
+	status := Status{Harness: name, Path: path, Skill: SkillNone}
 	if err != nil {
 		status.Err = err
 		return status
@@ -122,11 +153,41 @@ func (c *Connector) status(name Name, server Server) Status {
 		status.State = StateNotConnected
 	}
 
+	if status.Err == nil {
+		status.SkillPath, status.Skill, status.Err = c.skillState(name)
+	}
+
 	return status
 }
 
+func (c *Connector) skillState(name Name) (string, SkillState, error) {
+	if name == ClaudeCode {
+		return "", SkillFromServer, nil
+	}
+
+	path, err := c.environment.SkillPath(name, c.skill.Name)
+	if err != nil || path == "" {
+		return "", SkillNone, err
+	}
+
+	content, err := readOptionalFile(path)
+
+	switch {
+	case err != nil:
+		return path, SkillNone, fmt.Errorf("read %s: %w", path, err)
+	case content == nil:
+		return path, SkillMissing, nil
+	case bytes.Equal(content, c.skill.Content):
+		return path, SkillCurrent, nil
+	default:
+		return path, SkillOutdated, nil
+	}
+}
+
 // Connect adds hirerelay to the MCP configuration of the harness, or replaces an outdated entry. Before it changes a
-// file, it copies the file to <file>.hirerelay-backup. In a dry run it changes nothing and runs nothing.
+// configuration file, it copies the file to <file>.hirerelay-backup. It also writes the skill to the skills folder of
+// the harness and replaces an outdated one: the folder of the skill belongs to hirerelay, so it has no backup. In a dry
+// run it changes nothing and runs nothing.
 func (c *Connector) Connect(ctx context.Context, name Name, server Server, dryRun bool) (Change, error) {
 	path, err := c.environment.ConfigPath(name)
 	if err != nil {
@@ -139,7 +200,7 @@ func (c *Connector) Connect(ctx context.Context, name Name, server Server, dryRu
 		return Change{Harness: name, Entry: string(entry)}, err
 	case ClaudeCode:
 		return c.connectClaudeCode(ctx, path, server, dryRun)
-	case ClaudeDesktop, Codex, Gemini, Cursor:
+	case ClaudeDesktop, Codex, Gemini, Antigravity, Grok:
 		return c.connectFile(name, path, server, dryRun)
 	}
 
@@ -173,25 +234,58 @@ func (c *Connector) connectFile(name Name, path string, server Server, dryRun bo
 		return Change{}, fmt.Errorf("read %s: %w; print the entry with: hirerelay connect generic", path, err)
 	}
 
-	if matches {
-		change.Unchanged = true
-		return change, nil
+	change.Unchanged = matches
+
+	var updated []byte
+
+	if !matches {
+		updated, err = editedContent(name, content, server)
+		if err != nil {
+			return Change{}, fmt.Errorf("change %s: %w; print the entry with: hirerelay connect generic", path, err)
+		}
+
+		if content != nil {
+			change.Backup = path + backupSuffix
+		}
 	}
 
-	updated, err := editedContent(name, content, server)
+	var skill SkillState
+
+	change.SkillPath, skill, err = c.skillState(name)
 	if err != nil {
-		return Change{}, fmt.Errorf("change %s: %w; print the entry with: hirerelay connect generic", path, err)
+		return Change{}, err
 	}
 
-	if content != nil {
-		change.Backup = path + backupSuffix
-	}
+	change.SkillUnchanged = skill == SkillCurrent
 
 	if dryRun {
 		return change, nil
 	}
 
-	return change, writeWithBackup(path, change.Backup, content, updated)
+	if !change.Unchanged {
+		if err := writeWithBackup(path, change.Backup, content, updated); err != nil {
+			return Change{}, err
+		}
+	}
+
+	if change.SkillPath != "" && !change.SkillUnchanged {
+		return change, c.writeSkill(change.SkillPath)
+	}
+
+	return change, nil
+}
+
+func (c *Connector) writeSkill(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("make the folder of the skill: %w", err)
+	}
+
+	path, err := resolveLink(path)
+	if err != nil {
+		return err
+	}
+
+	return writeWithBackup(path, "", nil, c.skill.Content)
 }
 
 func (c *Connector) connectClaudeCode(ctx context.Context, path string, server Server, dryRun bool) (Change, error) {
@@ -249,7 +343,7 @@ func (c *Connector) isInstalled(name Name, path string) (bool, error) {
 
 // entryOf tells if the configuration has a hirerelay entry and if the entry starts server.
 func entryOf(name Name, content []byte, server Server) (matches, found bool, err error) {
-	if name == Codex {
+	if usesTOML(name) {
 		lines, found, err := tomlServer(content, ServerName)
 		return found && slices.Equal(lines, tomlServerLines(server)), found, err
 	}
@@ -261,15 +355,19 @@ func entryOf(name Name, content []byte, server Server) (matches, found bool, err
 }
 
 func editedContent(name Name, content []byte, server Server) ([]byte, error) {
-	if name == Codex {
+	if usesTOML(name) {
 		return setTOMLServer(content, ServerName, server)
 	}
 
 	return setJSONServer(content, ServerName, server)
 }
 
+func usesTOML(name Name) bool {
+	return name == Codex || name == Grok
+}
+
 func entryText(name Name, server Server) string {
-	if name == Codex {
+	if usesTOML(name) {
 		return strings.Join(tomlTable(ServerName, server), "\n")
 	}
 

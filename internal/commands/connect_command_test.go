@@ -69,10 +69,16 @@ func TestConnectCommand(t *testing.T) {
 		t.Parallel()
 
 		connector := &fixedConnector{statuses: []harness.Status{
-			{Harness: harness.Codex, Path: "/Users/anna/.codex/config.toml", State: harness.StateConnected},
-			{Harness: harness.Gemini, State: harness.StateOutdated},
-			{Harness: harness.Cursor, State: harness.StateNotInstalled},
-			{Harness: harness.ClaudeCode, Err: errors.New("bad JSON\x1b[2J")},
+			{
+				Harness: harness.Codex,
+				Path:    "/Users/anna/.codex/config.toml",
+				State:   harness.StateConnected,
+				Skill:   harness.SkillCurrent,
+			},
+			{Harness: harness.Gemini, State: harness.StateOutdated, Skill: harness.SkillOutdated},
+			{Harness: harness.Grok, State: harness.StateNotInstalled, Skill: harness.SkillNone},
+			{Harness: harness.Antigravity, State: harness.StateConnected, Skill: harness.SkillMissing},
+			{Harness: harness.ClaudeCode, Skill: harness.SkillFromServer, Err: errors.New("bad JSON\x1b[2J")},
 		}}
 
 		out, err := runConnect(t, connector, "", false)
@@ -80,8 +86,8 @@ func TestConnectCommand(t *testing.T) {
 			t.Fatalf("run: %v", err)
 		}
 
-		requireLines(t, out, "codex", "connected", "run connect again", "not installed", "cannot read: bad JSON",
-			"hirerelay connect <harness>", "hirerelay connect generic")
+		requireLines(t, out, "SKILL", "codex", "connected", "installed", "run connect again", "not installed",
+			"from the MCP server", "cannot read: bad JSON", "hirerelay connect <harness>", "hirerelay connect generic")
 
 		if strings.Contains(out, "\x1b") {
 			t.Errorf("output keeps control characters: %q", out)
@@ -142,6 +148,36 @@ func TestConnectCommand(t *testing.T) {
 		}
 
 		requireLines(t, out, "Codex is connected already", fileChange.Path)
+	})
+
+	t.Run("a change of the skill names its file", func(t *testing.T) {
+		t.Parallel()
+
+		skillPath := "/Users/anna/.agents/skills/hirerelay/SKILL.md"
+		change := harness.Change{Path: fileChange.Path, Unchanged: true, SkillPath: skillPath}
+		connector := &fixedConnector{change: change}
+
+		out, err := runConnect(t, connector, "codex", false)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+
+		requireLines(t, out, "Codex is connected already", "Wrote the hirerelay skill to "+skillPath,
+			"Start a new Codex session")
+	})
+
+	t.Run("a dry run tells where the skill would go", func(t *testing.T) {
+		t.Parallel()
+
+		change := fileChange
+		change.SkillPath = "/Users/anna/.agents/skills/hirerelay/SKILL.md"
+
+		out, err := runConnect(t, &fixedConnector{change: change}, "codex", true)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+
+		requireLines(t, out, "would write the hirerelay skill to "+change.SkillPath, "Nothing changed.")
 	})
 
 	t.Run("an unknown harness names the valid ones", func(t *testing.T) {
