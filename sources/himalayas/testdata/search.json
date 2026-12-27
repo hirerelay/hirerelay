@@ -1,0 +1,37 @@
+{
+  "comments": "Search results come 20 to a page.",
+  "updatedAt": 1798140770,
+  "offset": 0,
+  "limit": 20,
+  "totalCount": 2,
+  "jobs": [
+    {
+      "title": "Senior Go Developer",
+      "excerpt": "Build Go services.",
+      "companyName": "Acme &amp; Sons",
+      "companySlug": "acme",
+      "employmentType": "Full Time",
+      "minSalary": 90000,
+      "maxSalary": 120000,
+      "seniority": ["Senior"],
+      "currency": "EUR",
+      "locationRestrictions": ["Germany", "Cyprus"],
+      "timezoneRestrictions": [1, 2],
+      "categories": ["Software-Engineer"],
+      "parentCategories": ["Developer"],
+      "description": "<p>Build <em>Go</em> services.</p>",
+      "pubDate": 1798388243,
+      "expiryDate": 1803572243,
+      "applicationLink": "https://himalayas.app/companies/acme/jobs/senior-go-developer?utm_source=himalayas",
+      "guid": "https://himalayas.app/companies/acme/jobs/senior-go-developer"
+    },
+    {
+      "title": "Product Manager",
+      "companyName": "Globex",
+      "locationRestrictions": [],
+      "description": "Own the roadmap.",
+      "pubDate": 0,
+      "guid": "https://himalayas.app/companies/globex/jobs/product-manager"
+    }
+  ]
+}

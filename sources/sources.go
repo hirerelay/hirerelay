@@ -54,9 +54,12 @@ const (
 	KindPosting    Kind = "posting"
 )
 
+// Info tells the name and the kind of a source. MinInterval is the shortest time between two reads of the source that
+// its terms ask for, or 0 if they ask for none.
 type Info struct {
-	Name string
-	Kind Kind
+	Name        string
+	Kind        Kind
+	MinInterval time.Duration
 }
 
 type Workplace string

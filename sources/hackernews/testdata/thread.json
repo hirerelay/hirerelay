@@ -1,0 +1,46 @@
+{
+  "id": 9000001,
+  "type": "story",
+  "author": "whoishiring",
+  "title": "Ask HN: Who is hiring? (December 2026)",
+  "created_at": "2026-12-01T16:01:40.000Z",
+  "text": "Please state the location and include REMOTE for remote work.",
+  "children": [
+    {
+      "id": 9000011,
+      "type": "comment",
+      "author": "acme_founder",
+      "created_at": "2026-12-01T16:02:00.000Z",
+      "parent_id": 9000001,
+      "story_id": 9000001,
+      "text": "Acme | Senior Go Developer | Berlin or REMOTE (EU) | Full-time | <a href=\"https:&#x2F;&#x2F;acme.example&#x2F;jobs\" rel=\"nofollow\">https:&#x2F;&#x2F;acme.example&#x2F;jobs</a><p>We build payment services in Go.<p>Email jobs@acme.example",
+      "children": [
+        {
+          "id": 9000021,
+          "type": "comment",
+          "author": "someone",
+          "parent_id": 9000011,
+          "text": "Is it open to Cyprus?",
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": 9000012,
+      "type": "comment",
+      "author": "globex",
+      "created_at": "2026-12-02T09:00:00.000Z",
+      "parent_id": 9000001,
+      "text": "Globex is hiring designers in London, onsite, see our site for the full list of roles and the benefits that we offer to everyone who joins the team this winter.<p>More text.",
+      "children": []
+    },
+    {
+      "id": 9000013,
+      "type": "comment",
+      "author": null,
+      "parent_id": 9000001,
+      "text": null,
+      "children": []
+    }
+  ]
+}
