@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
 type boardSearch struct {
@@ -17,22 +18,36 @@ type boardSearch struct {
 	Error   string `json:"error,omitempty" jsonschema:"why the search could not read the board"`
 }
 
-type searchJobsOutput struct {
-	Boards []boardSearch `json:"boards"`
-	Found  int           `json:"found"`
-	New    int           `json:"new"`
-	Closed int           `json:"closed"`
-	Failed int           `json:"failed" jsonschema:"the number of boards that the search could not read"`
+type searchNewJobs struct {
+	Name    string `json:"name"`
+	NewJobs int    `json:"new_jobs" jsonschema:"the number of jobs with the status new that meet the conditions"`
 }
 
-func searchJobsTool(searchService SearchService) Tool {
+type searchJobsOutput struct {
+	Boards   []boardSearch   `json:"boards"`
+	Found    int             `json:"found"`
+	New      int             `json:"new"`
+	Closed   int             `json:"closed"`
+	Failed   int             `json:"failed" jsonschema:"the number of boards that the search could not read"`
+	Searches []searchNewJobs `json:"searches" jsonschema:"the saved searches"`
+}
+
+func searchJobsTool(searchService SearchService, savedSearchUseCase SavedSearchUseCase) Tool {
 	searchJobs := func(ctx context.Context, _ noInput) (searchJobsOutput, error) {
 		report, err := searchService.Run(ctx)
 		if err != nil {
 			return searchJobsOutput{}, err
 		}
 
-		return searchOutputOf(report), nil
+		summaries, err := savedSearchUseCase.Summaries(ctx)
+		if err != nil {
+			return searchJobsOutput{}, err
+		}
+
+		output := searchOutputOf(report)
+		output.Searches = searchNewJobsOf(summaries)
+
+		return output, nil
 	}
 
 	return mustNewTool(Tool{
@@ -40,8 +55,9 @@ func searchJobsTool(searchService SearchService) Tool {
 		Title: "Search for new jobs",
 		Description: "Read the job board of every company on the watchlist and save the postings as jobs. New " +
 			"postings get the status new; saved jobs that left their board are marked closed. A board that fails " +
-			"does not stop the others. Then use list_jobs with the status new to read the new jobs. If the " +
-			"watchlist is empty, add companies with watch_company first.",
+			"does not stop the others. The result also counts the new jobs of each saved search. Then use " +
+			"list_jobs with the status new, and with search set to a saved search if there is one, to read the " +
+			"new jobs. If the watchlist is empty, add companies with watch_company first.",
 		SideEffect: SideEffectLocal,
 		OpenWorld:  true,
 	}, searchJobs)
@@ -73,4 +89,13 @@ func searchOutputOf(report services.SearchReport) searchJobsOutput {
 	}
 
 	return output
+}
+
+func searchNewJobsOf(summaries []usecases.SearchSummary) []searchNewJobs {
+	counts := make([]searchNewJobs, len(summaries))
+	for i, summary := range summaries {
+		counts[i] = searchNewJobs{Name: summary.Search.Name, NewJobs: summary.New}
+	}
+
+	return counts
 }

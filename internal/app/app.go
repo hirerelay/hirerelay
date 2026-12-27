@@ -95,6 +95,10 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 						Aliases: []string{"q"},
 						Usage:   "show only the jobs that contain all these words",
 					},
+					&cli.StringFlag{
+						Name:  "search",
+						Usage: "show only the jobs that meet the conditions of this saved search",
+					},
 					&cli.IntFlag{
 						Name:  "limit",
 						Value: services.DefaultJobPageSize,
@@ -103,12 +107,14 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 					&cli.IntFlag{Name: "offset", Usage: "skip this number of jobs"},
 				},
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					return rp.JobsCommand().Run(ctx, domain.JobFilter{
+					filter := domain.JobFilter{
 						Statuses: jobStatuses(cmd.StringSlice("status")),
 						Query:    cmd.String("query"),
 						Limit:    cmd.Int("limit"),
 						Offset:   cmd.Int("offset"),
-					})
+					}
+
+					return rp.JobsCommand().Run(ctx, filter, cmd.String("search"))
 				},
 			},
 			{
@@ -158,6 +164,49 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 						Arguments: []cli.Argument{&cli.IntArg{Name: "id", UsageText: "<id>"}},
 						Action: func(ctx context.Context, cmd *cli.Command) error {
 							return rp.UnwatchCommand().Run(ctx, int64(cmd.IntArg("id")))
+						},
+					},
+				},
+			},
+			{
+				Name:   "searches",
+				Usage:  "show the saved searches with the number of their new jobs",
+				Before: openDatabase,
+				Action: func(ctx context.Context, _ *cli.Command) error {
+					return rp.SavedSearchesCommand().Run(ctx)
+				},
+				Commands: []*cli.Command{
+					{
+						Name:        "save",
+						Usage:       "save a search; a search with the same name is replaced",
+						Description: saveSearchDescription,
+						Arguments:   []cli.Argument{&cli.StringArg{Name: "name", UsageText: "<name>"}},
+						Flags:       saveSearchFlags(),
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							postedWithin, err := domain.ParsePostedWithin(cmd.String("posted-within"))
+							if err != nil {
+								return err
+							}
+
+							return rp.SaveSearchCommand().Run(ctx, cmd.StringArg("name"), domain.JobCriteria{
+								Titles:           cmd.StringSlice("title"),
+								Keywords:         cmd.StringSlice("keywords"),
+								Match:            domain.KeywordMatch(cmd.String("match")),
+								Exclusions:       cmd.StringSlice("exclude"),
+								Locations:        cmd.StringSlice("location"),
+								Workplaces:       workplaces(cmd.StringSlice("workplace")),
+								Seniority:        cmd.StringSlice("seniority"),
+								Relocation:       cmd.Bool("relocation"),
+								PostedWithinDays: postedWithin,
+							})
+						},
+					},
+					{
+						Name:      "remove",
+						Usage:     "remove a saved search; the jobs stay",
+						Arguments: []cli.Argument{&cli.StringArg{Name: "name", UsageText: "<name>"}},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							return rp.RemoveSearchCommand().Run(ctx, cmd.StringArg("name"))
 						},
 					},
 				},
@@ -225,6 +274,44 @@ func harnessNames() string {
 	}
 
 	return strings.Join(parts, ", ")
+}
+
+const saveSearchDescription = "A job matches when it meets each condition that you give. Titles, keywords, " +
+	"exclusions, locations and seniority are phrases that match whole words, in upper or lower case, with or " +
+	"without accents. Separate the phrases of a flag with commas. Give the roles with --title and the skills, " +
+	"languages and industries with --keywords."
+
+func saveSearchFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.StringSliceFlag{Name: "title", Usage: "the title contains one of these phrases, such as product manager"},
+		&cli.StringSliceFlag{Name: "keywords", Usage: "the title or the description contains one of these phrases"},
+		&cli.StringFlag{
+			Name:  "match",
+			Value: string(domain.MatchAny),
+			Usage: "any: one keyword is enough; all: each keyword is necessary",
+		},
+		&cli.StringSliceFlag{Name: "exclude", Usage: "the title and the company contain none of these phrases"},
+		&cli.StringSliceFlag{Name: "location", Usage: "the location contains one of these phrases"},
+		&cli.StringSliceFlag{
+			Name:  "workplace",
+			Usage: "remote, hybrid or onsite; a job with an unknown workplace also matches",
+		},
+		&cli.StringSliceFlag{
+			Name:  "seniority",
+			Usage: "the title contains one of these phrases, such as senior or lead",
+		},
+		&cli.BoolFlag{Name: "relocation", Usage: "the posting tells about relocation or visa sponsorship"},
+		&cli.StringFlag{Name: "posted-within", Usage: "the job was posted in this number of days, such as 14d"},
+	}
+}
+
+func workplaces(values []string) []domain.Workplace {
+	converted := make([]domain.Workplace, len(values))
+	for i, value := range values {
+		converted[i] = domain.Workplace(value)
+	}
+
+	return converted
 }
 
 func jobStatuses(values []string) []domain.JobStatus {

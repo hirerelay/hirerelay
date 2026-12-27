@@ -37,16 +37,26 @@ type Tool struct {
 	Call         CallFunc
 }
 
-func New(jobService JobService, watchlistService WatchlistService, searchService SearchService) []Tool {
+func New(
+	jobService JobService,
+	jobUseCase JobUseCase,
+	watchlistService WatchlistService,
+	searchService SearchService,
+	savedSearchService SavedSearchService,
+	savedSearchUseCase SavedSearchUseCase,
+) []Tool {
 	return []Tool{
-		listJobsTool(jobService),
+		listJobsTool(jobUseCase),
 		getJobTool(jobService),
 		updateJobTool(jobService),
 		addJobTool(jobService),
-		searchJobsTool(searchService),
+		searchJobsTool(searchService, savedSearchUseCase),
 		listWatchlistTool(watchlistService),
 		watchCompanyTool(watchlistService),
 		unwatchCompanyTool(watchlistService),
+		listSearchesTool(savedSearchUseCase),
+		saveSearchTool(savedSearchService),
+		deleteSearchTool(savedSearchService, savedSearchUseCase),
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
 	"github.com/hirerelay/hirerelay/internal/tools"
+	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
 type job struct {
@@ -47,10 +48,15 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 
 	repository := repositories.NewJobRepository(database)
 	boardRepository := repositories.NewBoardRepository(database)
+	jobService := services.NewJobService(repository)
+	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
 	registry := tools.New(
-		services.NewJobService(repository),
+		jobService,
+		usecases.NewJobUseCase(jobService, savedSearchService),
 		services.NewWatchlistService(boardRepository),
 		services.NewSearchService(boardRepository, repository, services.DefaultFetchPolicy(), logger),
+		savedSearchService,
+		usecases.NewSavedSearchUseCase(savedSearchService, jobService),
 	)
 	server := mcp.NewServer(logger, "test", registry)
 	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
@@ -181,6 +187,9 @@ func TestServer(t *testing.T) {
 			"list_watchlist":  {readOnly: true},
 			"watch_company":   {openWorld: true},
 			"unwatch_company": {},
+			"list_searches":   {readOnly: true},
+			"save_search":     {},
+			"delete_search":   {},
 		}
 		if len(got) != len(want) {
 			t.Errorf("tools = %v, want %d tools", got, len(want))
@@ -263,6 +272,53 @@ func TestServer(t *testing.T) {
 		}
 	})
 
+	t.Run("save_search keeps conditions that list_jobs and list_searches use", func(t *testing.T) {
+		t.Parallel()
+
+		session, repository := connect(t)
+		manager := addJob(t, repository, "Product Manager")
+		addJob(t, repository, "Product Intern")
+		addJob(t, repository, "Designer")
+
+		type savedSearch struct {
+			Name       string   `json:"name"`
+			Titles     []string `json:"titles"`
+			Match      string   `json:"match"`
+			Exclusions []string `json:"exclusions"`
+			Workplaces []string `json:"workplaces"`
+			NewJobs    int      `json:"new_jobs"`
+			Created    bool     `json:"created"`
+		}
+
+		arguments := `{"name":"product","titles":["product"],"exclusions":["intern"],"workplaces":["remote"]}`
+		saved := decode[savedSearch](t, call(t, session, "save_search", arguments))
+		if !saved.Created || saved.Match != "any" || len(saved.Titles) != 1 || len(saved.Exclusions) != 1 ||
+			len(saved.Workplaces) != 1 {
+			t.Fatalf("saved = %+v, want a new search with match any, one title, one exclusion and one workplace", saved)
+		}
+
+		page := decode[struct {
+			Jobs []job `json:"jobs"`
+		}](t, call(t, session, "list_jobs", `{"search":"Product"}`))
+		if len(page.Jobs) != 1 || page.Jobs[0].ID != manager {
+			t.Fatalf("jobs = %+v, want only job %d", page.Jobs, manager)
+		}
+
+		listed := decode[struct {
+			Searches []savedSearch `json:"searches"`
+		}](t, call(t, session, "list_searches", `{}`))
+		if len(listed.Searches) != 1 || listed.Searches[0].NewJobs != 1 {
+			t.Fatalf("searches = %+v, want one search with one new job", listed.Searches)
+		}
+
+		left := decode[struct {
+			Searches []savedSearch `json:"searches"`
+		}](t, call(t, session, "delete_search", `{"name":"product"}`))
+		if len(left.Searches) != 0 {
+			t.Fatalf("searches after the delete = %+v, want none", left.Searches)
+		}
+	})
+
 	t.Run("errors are tool results that the model can read", func(t *testing.T) {
 		t.Parallel()
 
@@ -278,6 +334,10 @@ func TestServer(t *testing.T) {
 			{"update_job", fmt.Sprintf(`{"id":%d,"stauts":"applied"}`, id), "invalid arguments"},
 			{"list_jobs", `{"statuses":["archived"]}`, "unknown job status"},
 			{"add_job", `{"url":"https://t.me/remote_jobs/12"}`, "give the title"},
+			{"save_search", `{"name":"empty"}`, "give at least one condition"},
+			{"save_search", `{"name":"x","workplaces":["office"]}`, "use one of: remote, hybrid, onsite"},
+			{"list_jobs", `{"search":"missing"}`, "there are no saved searches"},
+			{"delete_search", `{"name":"missing"}`, "not found"},
 		} {
 			result := call(t, session, tc.tool, tc.arguments)
 			if !result.IsError || !strings.Contains(text(result), tc.want) {

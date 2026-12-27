@@ -37,7 +37,7 @@ func (c *JobCommand) Run(ctx context.Context, id int64, update domain.JobUpdate)
 	)
 
 	if update.IsEmpty() {
-		details, err = c.jobService.ByID(ctx, id)
+		details, err = c.jobService.Details(ctx, id)
 	} else {
 		details, err = c.jobService.Update(ctx, id, update)
 	}

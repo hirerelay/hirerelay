@@ -16,7 +16,8 @@ import (
 func newServiceWithSource(t *testing.T) (*services.JobService, *repositories.JobRepository, *fakeSource) {
 	t.Helper()
 
-	repository := repositories.NewJobRepository(openDatabase(t))
+	database := openDatabase(t)
+	repository := repositories.NewJobRepository(database)
 	source := newFakeSource()
 	source.addBoard("acme", "Acme", fakePosting("7", "Go Developer"))
 

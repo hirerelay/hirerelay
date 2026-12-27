@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -289,6 +290,112 @@ func TestJobRepository_Matching(t *testing.T) {
 		filter := domain.JobFilter{Statuses: domain.JobStatuses(), Query: `"developer`}
 		if got := matching(t, repository, filter); !slices.Equal(got, []int64{id}) {
 			t.Errorf(`text "developer: IDs = %v, want [%d]`, got, id)
+		}
+	})
+}
+
+func TestJobRepository_Matching_criteria(t *testing.T) {
+	t.Parallel()
+
+	matchingCriteria := func(
+		t *testing.T, repository *repositories.JobRepository, filter domain.JobFilter, criteria domain.JobCriteria,
+	) []int64 {
+		t.Helper()
+
+		filter.Criteria = criteria
+
+		found, err := repository.Matching(t.Context(), filter)
+		if err != nil {
+			t.Fatalf("jobs matching %+v: %v", criteria, err)
+		}
+
+		ids := make([]int64, len(found))
+		for i, job := range found {
+			ids[i] = job.ID
+		}
+
+		return ids
+	}
+
+	allJobs := domain.JobFilter{Statuses: domain.JobStatuses(), Limit: 100}
+
+	t.Run("returns only the jobs that meet the criteria, newest first", func(t *testing.T) {
+		t.Parallel()
+
+		repository := newRepository(t)
+		manager := upsert(t, repository, posting("1", "Product Manager"))
+		upsert(t, repository, posting("2", "Data Engineer"))
+		owner := upsert(t, repository, posting("3", "Product Owner"))
+		upsert(t, repository, posting("4", "Product Intern"))
+
+		criteria := domain.JobCriteria{Keywords: []string{"product"}, Exclusions: []string{"intern"}}
+		got := matchingCriteria(t, repository, allJobs, criteria)
+		if want := []int64{owner, manager}; !slices.Equal(got, want) {
+			t.Fatalf("IDs = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("applies the limit and the offset to the jobs that meet the criteria", func(t *testing.T) {
+		t.Parallel()
+
+		repository := newRepository(t)
+		var products []int64
+		for i, title := range []string{"Product A", "Designer", "Product B", "Product C", "Designer", "Product D"} {
+			id := upsert(t, repository, posting(strconv.Itoa(i), title))
+			if strings.HasPrefix(title, "Product") {
+				products = append(products, id)
+			}
+		}
+
+		filter := domain.JobFilter{Statuses: domain.JobStatuses(), Limit: 2, Offset: 1}
+		criteria := domain.JobCriteria{Keywords: []string{"product"}}
+		got := matchingCriteria(t, repository, filter, criteria)
+		if want := []int64{products[2], products[1]}; !slices.Equal(got, want) {
+			t.Fatalf("IDs = %v, want %v", got, want)
+		}
+
+		filter.Criteria = criteria
+
+		count, err := repository.CountMatching(t.Context(), filter)
+		if err != nil || count != len(products) {
+			t.Fatalf("CountMatching = %d, %v; want %d", count, err, len(products))
+		}
+	})
+
+	t.Run("posted within counts from the posting date or, without one, from the first sight", func(t *testing.T) {
+		t.Parallel()
+
+		repository := newRepository(t)
+		recent := posting("1", "Recent")
+		recent.PostedAt = time.Now().AddDate(0, 0, -3)
+		old := posting("2", "Old")
+		old.PostedAt = time.Now().AddDate(0, 0, -30)
+		undated := posting("3", "Undated")
+		undated.PostedAt = time.Time{}
+		recentID := upsert(t, repository, recent)
+		upsert(t, repository, old)
+		undatedID := upsert(t, repository, undated)
+
+		got := matchingCriteria(t, repository, allJobs, domain.JobCriteria{PostedWithinDays: 14})
+		if want := []int64{undatedID, recentID}; !slices.Equal(got, want) {
+			t.Fatalf("IDs = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("criteria and a query apply together", func(t *testing.T) {
+		t.Parallel()
+
+		repository := newRepository(t)
+		cyprus := upsert(t, repository, posting("1", "Go Developer"))
+		berlin := posting("2", "Go Developer")
+		berlin.Location = "Berlin, Germany"
+		upsert(t, repository, berlin)
+		upsert(t, repository, posting("3", "Rust Developer"))
+
+		filter := domain.JobFilter{Statuses: domain.JobStatuses(), Query: "go", Limit: 100}
+		got := matchingCriteria(t, repository, filter, domain.JobCriteria{Locations: []string{"Cyprus"}})
+		if want := []int64{cyprus}; !slices.Equal(got, want) {
+			t.Fatalf("IDs = %v, want %v", got, want)
 		}
 	})
 }
