@@ -217,22 +217,26 @@ func (u *SearchUseCase) fetchWithRetry(ctx context.Context, careerPage domain.Ca
 // retryDecision marks as permanent the errors that a next attempt cannot fix. A 429 or 5xx status and a network error
 // can go away; a missing career page, another status and a response that the source cannot read stay.
 func retryDecision(err error) error {
-	var statusErr *sources.StatusError
-
-	var netErr net.Error
-
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case errors.As(err, &statusErr) && isTransient(statusErr.Status) && statusErr.RetryAfter > 0:
-		return backoff.RetryAfter(statusErr.RetryAfter, err)
-	case errors.As(err, &statusErr) && isTransient(statusErr.Status):
-		return err
-	case errors.As(err, &netErr) && !errors.Is(err, context.Canceled):
-		return err
-	default:
-		return backoff.Permanent(err)
 	}
+
+	if statusErr, ok := errors.AsType[*sources.StatusError](err); ok {
+		switch {
+		case isTransient(statusErr.Status) && statusErr.RetryAfter > 0:
+			return backoff.RetryAfter(statusErr.RetryAfter, err)
+		case isTransient(statusErr.Status):
+			return err
+		default:
+			return backoff.Permanent(err)
+		}
+	}
+
+	if _, ok := errors.AsType[net.Error](err); ok && !errors.Is(err, context.Canceled) {
+		return err
+	}
+
+	return backoff.Permanent(err)
 }
 
 func isTransient(status int) bool {
