@@ -34,15 +34,15 @@ var archiveTime = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 func skillContent(name Name, skill Skill) ([]byte, error) {
 	if name.TakesSkillUpload() {
-		return skillArchive(skill)
+		return SkillArchive(skill)
 	}
 
 	return skill.Content, nil
 }
 
-// skillArchive gives a ZIP with the folder of the skill at its top level, as an upload of a skill needs. The files are
+// SkillArchive gives a ZIP with the folder of the skill at its top level, as an upload of a skill needs. The files are
 // stored without compression, so that the bytes do not depend on the version of the compressor.
-func skillArchive(skill Skill) ([]byte, error) {
+func SkillArchive(skill Skill) ([]byte, error) {
 	var buffer bytes.Buffer
 
 	archive := zip.NewWriter(&buffer)
