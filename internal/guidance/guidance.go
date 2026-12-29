@@ -21,6 +21,9 @@ const Instructions = "hirerelay keeps the job search of the user in a local data
 	"The profile holds the facts about the user from their CV: get_profile reads it, and save_profile saves a new " +
 	"version. Compare each job with the profile to judge the fit. Save only the facts that the CV or the user " +
 	"gives, and only when the user agrees.\n\n" +
+	"When the user wants to apply for a job, write the CV and the cover letter from the profile and save them with " +
+	"save_application. hirerelay does not send them: the user sends the application, and only then you call " +
+	"mark_application_sent. list_applications shows the applications, and get_job gives their texts.\n\n" +
 	"Use list_jobs to find saved jobs and get_job to read one job. " +
 	"Use update_job to change the status of a job or to add a note to it.\n\n" +
 	"When the user shares a posting from another place, such as a LinkedIn link or the text of a Telegram post, " +

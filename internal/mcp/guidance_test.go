@@ -177,7 +177,7 @@ func TestServer_prompts(t *testing.T) {
 			names = append(names, prompt.Name)
 		}
 
-		want := "add_company,daily_search,review_jobs,start,update_profile"
+		want := "add_company,apply,daily_search,review_jobs,start,update_profile"
 		if got := strings.Join(names, ","); got != want {
 			t.Fatalf("prompts = %s, want %s", got, want)
 		}
@@ -235,7 +235,7 @@ func TestServer_guidanceNamesOnlyToolsThatExist(t *testing.T) {
 
 	texts := []string{guidance.Instructions, guidance.Skill()}
 	for _, prompt := range guidance.Prompts() {
-		texts = append(texts, prompt.Text(map[string]string{"company": "Acme", "search": "backend"}))
+		texts = append(texts, prompt.Text(map[string]string{"company": "Acme", "search": "backend", "job": "42"}))
 	}
 
 	for _, text := range texts {

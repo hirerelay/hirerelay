@@ -221,6 +221,19 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				},
 			},
 			{
+				Name:   "applications",
+				Usage:  "list your applications, the last sent or changed first",
+				Before: openDatabase,
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "state", Usage: "show only the applications in this state: draft or sent"},
+				},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					filter := domain.ApplicationFilter{State: domain.ApplicationState(cmd.String("state"))}
+
+					return rp.ApplicationsCommand().Run(ctx, filter)
+				},
+			},
+			{
 				Name:  "add",
 				Usage: "add a job by hand: a link to a posting, or its title and text",
 				Description: "If the URL is a job on Greenhouse, Lever or Ashby, hirerelay reads the posting " +

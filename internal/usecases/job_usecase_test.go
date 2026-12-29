@@ -19,8 +19,11 @@ type fixture struct {
 	jobService         *services.JobService
 	savedSearchService *services.SavedSearchService
 	jobRepository      *repositories.JobRepository
+	profileService     *services.ProfileService
+	applicationService *services.ApplicationService
 	jobUseCase         *usecases.JobUseCase
 	savedSearchUseCase *usecases.SavedSearchUseCase
+	applicationUseCase *usecases.ApplicationUseCase
 }
 
 func newFixture(t *testing.T) fixture {
@@ -30,16 +33,22 @@ func newFixture(t *testing.T) fixture {
 	jobRepository := repositories.NewJobRepository(database)
 	jobService := services.NewJobService(jobRepository)
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
+	profileService := services.NewProfileService(repositories.NewProfileRepository(database))
+	applicationService := services.NewApplicationService(repositories.NewApplicationRepository(database))
 	source := testsupport.NewFakeSource()
 	source.AddCareerPage("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
+	sourceService := services.NewSourceService(source)
 
 	return fixture{
 		source:             source,
 		jobService:         jobService,
 		savedSearchService: savedSearchService,
 		jobRepository:      jobRepository,
-		jobUseCase:         usecases.NewJobUseCase(jobService, savedSearchService, services.NewSourceService(source)),
+		profileService:     profileService,
+		applicationService: applicationService,
+		jobUseCase:         usecases.NewJobUseCase(jobService, applicationService, savedSearchService, sourceService),
 		savedSearchUseCase: usecases.NewSavedSearchUseCase(savedSearchService, jobService),
+		applicationUseCase: usecases.NewApplicationUseCase(applicationService, jobService, profileService),
 	}
 }
 

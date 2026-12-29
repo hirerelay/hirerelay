@@ -92,6 +92,18 @@ func TestPrompts(t *testing.T) {
 		}
 	})
 
+	t.Run("apply names the job, or starts from the shortlist without a job", func(t *testing.T) {
+		t.Parallel()
+
+		if text := promptText(t, "apply", map[string]string{"job": " 42 "}); !strings.Contains(text, `job "42"`) {
+			t.Fatalf("text = %q, want the job", text)
+		}
+
+		if text := promptText(t, "apply", nil); !strings.Contains(text, "status shortlisted") {
+			t.Fatalf("text = %q, want the shortlist", text)
+		}
+	})
+
 	t.Run("add_company names the company", func(t *testing.T) {
 		t.Parallel()
 

@@ -12,6 +12,8 @@ Status: alpha. Commands and tools can change between versions.
 - It reads remote job sites: Remotive, Remote OK, Jobicy, Himalayas and the Hacker News "Who is hiring?" thread. It
   keeps only the jobs that meet your saved searches.
 - It records the status of each job (new, shortlisted, applied, interviewing, offer and others) and your notes.
+- It keeps your profile from your CV, and the CV and the cover letter that the model writes for each job. It does not
+  send applications: you send them.
 - It gives these steps to an AI harness as MCP tools. The model of the harness does the thinking, so hirerelay needs
   no API key.
 
@@ -53,6 +55,8 @@ If macOS stops `hirerelay` because it cannot check the developer, run `xattr -d 
 
 In the harness, write "Set up my job search". The model asks for your CV and fills in your profile, asks what jobs
 you look for, saves a search and runs the first search. To update the profile later, give the model your new CV.
+To apply for a job, write "Help me apply for job 12". The model writes a CV and a cover letter from your profile and
+saves them. After you send the application, tell the model, and it records the application.
 
 From the command line:
 
@@ -63,6 +67,7 @@ hirerelay search
 hirerelay jobs
 hirerelay job 12 --status shortlisted --note "good team"
 hirerelay profile
+hirerelay applications --state sent
 ```
 
 `hirerelay doctor` checks the installation.

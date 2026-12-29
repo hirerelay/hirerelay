@@ -17,14 +17,44 @@ import (
 
 type JobUseCase struct {
 	jobService         jobService
+	applicationService applicationService
 	savedSearchService savedSearchService
 	sourceService      sourceService
 }
 
+// JobDetails is a job with its notes, its status history and its applications.
+type JobDetails struct {
+	services.JobDetails
+	Applications []domain.Application
+}
+
 func NewJobUseCase(
-	jobService jobService, savedSearchService savedSearchService, sourceService sourceService,
+	jobService jobService,
+	applicationService applicationService,
+	savedSearchService savedSearchService,
+	sourceService sourceService,
 ) *JobUseCase {
-	return &JobUseCase{jobService: jobService, savedSearchService: savedSearchService, sourceService: sourceService}
+	return &JobUseCase{
+		jobService:         jobService,
+		applicationService: applicationService,
+		savedSearchService: savedSearchService,
+		sourceService:      sourceService,
+	}
+}
+
+// Details gives the job with its notes, its status history and its applications, oldest first.
+func (u *JobUseCase) Details(ctx context.Context, id int64) (JobDetails, error) {
+	details, err := u.jobService.Details(ctx, id)
+	if err != nil {
+		return JobDetails{}, err
+	}
+
+	applications, err := u.applicationService.ForJob(ctx, id)
+	if err != nil {
+		return JobDetails{}, err
+	}
+
+	return JobDetails{JobDetails: details, Applications: applications}, nil
 }
 
 // Add saves a job that the user gives by hand. If a source reads the URL, Add takes the posting from the source and

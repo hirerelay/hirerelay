@@ -46,10 +46,11 @@ func New(
 	savedSearchService SavedSearchService,
 	savedSearchUseCase SavedSearchUseCase,
 	profileService ProfileService,
+	applicationUseCase ApplicationUseCase,
 ) []Tool {
 	return []Tool{
 		listJobsTool(jobUseCase),
-		getJobTool(jobService),
+		getJobTool(jobUseCase),
 		updateJobTool(jobService),
 		addJobTool(jobUseCase),
 		searchJobsTool(searchUseCase),
@@ -61,6 +62,9 @@ func New(
 		deleteSearchTool(savedSearchUseCase),
 		getProfileTool(profileService),
 		saveProfileTool(profileService),
+		saveApplicationTool(applicationUseCase),
+		markApplicationSentTool(applicationUseCase),
+		listApplicationsTool(applicationUseCase),
 	}
 }
 
@@ -107,4 +111,14 @@ func decodeArguments(arguments json.RawMessage, input any) error {
 	}
 
 	return nil
+}
+
+// enumOf gives the values of a string enum for a JSON Schema.
+func enumOf[S ~string](values []S) []any {
+	enum := make([]any, len(values))
+	for i, value := range values {
+		enum[i] = string(value)
+	}
+
+	return enum
 }

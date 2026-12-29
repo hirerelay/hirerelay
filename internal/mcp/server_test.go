@@ -54,6 +54,8 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	sourceService := services.NewSourceService()
 	savedSearchUseCase := usecases.NewSavedSearchUseCase(savedSearchService, jobService)
 	aggregatorService := services.NewAggregatorService(repositories.NewAggregatorRepository(database))
+	profileService := services.NewProfileService(repositories.NewProfileRepository(database))
+	applicationService := services.NewApplicationService(repositories.NewApplicationRepository(database))
 	searchUseCase := usecases.NewSearchUseCase(
 		watchlistService,
 		aggregatorService,
@@ -65,13 +67,14 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 	)
 	registry := tools.New(
 		jobService,
-		usecases.NewJobUseCase(jobService, savedSearchService, sourceService),
+		usecases.NewJobUseCase(jobService, applicationService, savedSearchService, sourceService),
 		watchlistService,
 		usecases.NewWatchlistUseCase(sourceService, watchlistService),
 		searchUseCase,
 		savedSearchService,
 		savedSearchUseCase,
-		services.NewProfileService(repositories.NewProfileRepository(database)),
+		profileService,
+		usecases.NewApplicationUseCase(applicationService, jobService, profileService),
 	)
 	server := mcp.NewServer(logger, "test", registry)
 	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
@@ -195,19 +198,22 @@ func TestServer(t *testing.T) {
 		}
 
 		want := map[string]toolHints{
-			"list_jobs":       {readOnly: true},
-			"get_job":         {readOnly: true},
-			"update_job":      {},
-			"add_job":         {openWorld: true},
-			"search_jobs":     {openWorld: true},
-			"list_watchlist":  {readOnly: true},
-			"watch_company":   {openWorld: true},
-			"unwatch_company": {},
-			"list_searches":   {readOnly: true},
-			"save_search":     {},
-			"delete_search":   {},
-			"get_profile":     {readOnly: true},
-			"save_profile":    {},
+			"list_jobs":             {readOnly: true},
+			"get_job":               {readOnly: true},
+			"update_job":            {},
+			"add_job":               {openWorld: true},
+			"search_jobs":           {openWorld: true},
+			"list_watchlist":        {readOnly: true},
+			"watch_company":         {openWorld: true},
+			"unwatch_company":       {},
+			"list_searches":         {readOnly: true},
+			"save_search":           {},
+			"delete_search":         {},
+			"get_profile":           {readOnly: true},
+			"save_profile":          {},
+			"save_application":      {},
+			"mark_application_sent": {},
+			"list_applications":     {readOnly: true},
 		}
 		if len(got) != len(want) {
 			t.Errorf("tools = %v, want %d tools", got, len(want))
@@ -377,6 +383,73 @@ func TestServer(t *testing.T) {
 		}
 	})
 
+	t.Run("an application goes from a draft to sent and moves its job to applied", func(t *testing.T) {
+		t.Parallel()
+
+		session, repository := connect(t)
+		jobID := addJob(t, repository, "Go Developer")
+
+		type application struct {
+			ID             int64  `json:"id"`
+			JobID          int64  `json:"job_id"`
+			State          string `json:"state"`
+			Channel        string `json:"channel"`
+			ProfileVersion int64  `json:"profile_version"`
+			CV             string `json:"cv"`
+			Letter         string `json:"letter"`
+			SentAt         string `json:"sent_at"`
+		}
+
+		decode[struct{}](t, call(t, session, "save_profile", `{"name":"Maria"}`))
+
+		arguments := fmt.Sprintf(`{"job_id":%d,"channel":"email","recipient":"hr@acme.example","cv":"# Maria"}`, jobID)
+		draft := decode[application](t, call(t, session, "save_application", arguments))
+		if draft.ID == 0 || draft.State != "draft" || draft.ProfileVersion != 1 || draft.CV != "# Maria" {
+			t.Fatalf("save_application = %+v, want a draft with profile version 1", draft)
+		}
+
+		arguments = fmt.Sprintf(`{"id":%d,"job_id":%d,"channel":"email","cv":"# Maria","letter":"Dear Anna,"}`,
+			draft.ID, jobID)
+		if changed := decode[application](t, call(t, session, "save_application", arguments)); changed.Letter == "" {
+			t.Fatalf("save_application of the draft = %+v, want the letter", changed)
+		}
+
+		type sentOutput struct {
+			Application application `json:"application"`
+			Job         struct {
+				Status string `json:"status"`
+			} `json:"job"`
+		}
+
+		sent := decode[sentOutput](t, call(t, session, "mark_application_sent", fmt.Sprintf(`{"id":%d}`, draft.ID)))
+		if sent.Application.State != "sent" || sent.Application.SentAt == "" || sent.Job.Status != "applied" {
+			t.Fatalf("mark_application_sent = %+v, want a sent application and an applied job", sent)
+		}
+
+		type listOutput struct {
+			Applications []struct {
+				ID       int64  `json:"id"`
+				JobTitle string `json:"job_title"`
+				State    string `json:"state"`
+			} `json:"applications"`
+		}
+
+		list := decode[listOutput](t, call(t, session, "list_applications", `{"state":"sent"}`))
+		if len(list.Applications) != 1 || list.Applications[0].JobTitle != "Go Developer" {
+			t.Fatalf("list_applications = %+v, want the sent application for Go Developer", list)
+		}
+
+		type jobOutput struct {
+			Status       string        `json:"status"`
+			Applications []application `json:"applications"`
+		}
+
+		job := decode[jobOutput](t, call(t, session, "get_job", fmt.Sprintf(`{"id":%d}`, jobID)))
+		if job.Status != "applied" || len(job.Applications) != 1 || job.Applications[0].Letter != "Dear Anna," {
+			t.Fatalf("get_job = %+v, want the job with its sent application and texts", job)
+		}
+	})
+
 	t.Run("errors are tool results that the model can read", func(t *testing.T) {
 		t.Parallel()
 
@@ -400,6 +473,11 @@ func TestServer(t *testing.T) {
 			{"save_profile", `{}`, "give at least one section"},
 			{"save_profile", `{"languages":[{"name":"English","level":"fluent"}]}`, "use one of: native, c2"},
 			{"save_profile", dateInWords, "experience 1: start"},
+			{"save_application", `{"job_id":42,"channel":"email"}`, "job 42: not found"},
+			{"save_application", fmt.Sprintf(`{"job_id":%d,"channel":"fax"}`, id), "use one of: email, career_page"},
+			{"save_application", fmt.Sprintf(`{"id":42,"job_id":%d,"channel":"email"}`, id), "application 42"},
+			{"mark_application_sent", `{"id":42}`, "application 42: not found"},
+			{"list_applications", `{"state":"archived"}`, "use one of: draft, sent"},
 		} {
 			result := call(t, session, tc.tool, tc.arguments)
 			if !result.IsError || !strings.Contains(text(result), tc.want) {

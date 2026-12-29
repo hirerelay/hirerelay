@@ -1,6 +1,6 @@
 ---
 name: hirerelay
-description: Run the job search of the user with the hirerelay MCP tools. Keep the profile of the user from their CV, save the jobs that the user looks for, follow the career pages of companies, read job aggregators, go through the new jobs and track each application. Use it when the user talks about their job search, their CV or profile, job postings, companies to follow or applications, and the hirerelay tools are available.
+description: Run the job search of the user with the hirerelay MCP tools. Keep the profile of the user from their CV, save the jobs that the user looks for, follow the career pages of companies, read job aggregators, go through the new jobs, write a CV and a cover letter for a job and record each application. Use it when the user talks about their job search, their CV or profile, job postings, companies to follow or applications, and the hirerelay tools are available.
 ---
 
 # Job search with hirerelay
@@ -20,6 +20,8 @@ are worth their time, and record their decisions with the tools.
   postings of the aggregators that meet a saved search.
 - **Profile**: the facts about the user that the job search needs: their work, education, skills, languages, right
   to work and what they look for. Each save adds a version, and the earlier versions stay.
+- **Application**: the CV and the cover letter for one job, with the channel and the recipient. It is a draft until
+  the user tells you that they sent it.
 
 ## First setup
 
@@ -73,9 +75,29 @@ For each job that the user wants to look at:
    - applied, contacted, replied, interviewing, offer and rejected: the steps of an application.
 3. Add the reasons of the user and the next steps to the job as a note with update_job, so that the user can read
    them later.
+4. When the user wants to apply, go to "Applying for a job".
 
-When the user asks about their applications, call list_jobs with the statuses shortlisted, applied, contacted,
-replied, interviewing and offer, and show the status of each job and its last note.
+When the user asks about their applications, call list_applications for the drafts and the sent applications, and
+list_jobs with the statuses shortlisted, applied, contacted, replied, interviewing and offer. Show the status of each
+job and its last note.
+
+## Applying for a job
+
+1. Call get_job and get_profile. If the user has no profile, ask for their CV first, as "The profile" tells. If the
+   job has a draft in applications, continue with the draft.
+2. Tell the user which requirements of the job they meet, which they do not meet, and each deal-breaker. Ask how the
+   user applies: by email, on the career page, on LinkedIn or in another way, and to whom.
+3. Write a CV for the job in Markdown. Use only the facts of the profile. Put the facts that matter for the job
+   first, and use the words of the posting where they are true for the user. Write a short cover letter, or the text
+   of the email if the user applies by email. Write in the language of the posting, unless the user asks for a
+   different language.
+4. Show the texts to the user and change them as the user asks. If the user tells you a new fact, use it and offer
+   to add it to the profile.
+5. Save the texts with save_application. To change a saved draft, give its id and all the fields again.
+6. If you can make files, offer a PDF or a DOCX of the CV. If you can make an email draft, for example with a Gmail
+   connector, and the user applies by email, offer to make the draft with the letter and the CV. Do not send it.
+7. When the user tells you that they sent the application, call mark_application_sent. It sets the status of the
+   job to applied.
 
 ## Postings from other places
 
@@ -91,10 +113,12 @@ save it with add_job. Copy the fields only from the posting, and leave out a fie
 - Ask the user before you remove a saved search or a career page.
 - hirerelay does not apply for jobs and does not send messages. Do not apply in the name of the user, and do not send
   their CV or other personal data to a site, unless the user asks for it in this conversation.
+- Call mark_application_sent only after the user tells you that they sent the application.
 
 ## What hirerelay cannot do yet
 
 - It does not rank the jobs by fit. You judge the fit from the description, the profile and the saved search.
-- It does not keep the CVs and the cover letters that you write for a job.
+- It keeps the CV and the cover letter only as Markdown. It does not make PDF or DOCX files.
+- It does not send applications or emails. The user sends them.
 - It reads career pages only on Greenhouse, Lever and Ashby. For a posting on another site, use add_job.
 - It does not read LinkedIn, Indeed or email. The user can give you such postings, and you save them with add_job.

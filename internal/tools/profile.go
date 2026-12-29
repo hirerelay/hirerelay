@@ -64,7 +64,7 @@ func saveProfileTool(profileService ProfileService) Tool {
 			"CV that have no field, such as certifications or volunteer work, in sections.",
 		SideEffect: SideEffectLocal,
 	}, saveProfile)
-	tool.InputSchema.Properties["languages"].Items.Properties["level"].Enum = languageLevelEnum()
+	tool.InputSchema.Properties["languages"].Items.Properties["level"].Enum = enumOf(domain.LanguageLevels())
 
 	return tool
 }
@@ -76,15 +76,4 @@ func profileOutputOf(version domain.ProfileVersion) profileOutput {
 		Profile: version.Profile,
 		Missing: version.Profile.MissingSections(),
 	}
-}
-
-func languageLevelEnum() []any {
-	levels := domain.LanguageLevels()
-
-	enum := make([]any, len(levels))
-	for i, level := range levels {
-		enum[i] = string(level)
-	}
-
-	return enum
 }
