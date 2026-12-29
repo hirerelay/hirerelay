@@ -28,7 +28,7 @@ func (r *AggregatorRepository) MarkFetched(ctx context.Context, source string) e
 		ON CONFLICT (source) DO UPDATE SET fetched_at = excluded.fetched_at
 	`
 
-	if err := r.database.Write(ctx, execStatement(query, source)); err != nil {
+	if _, err := db.WriteValue(ctx, r.database, execStatement(query, source)); err != nil {
 		return fmt.Errorf("mark aggregator %s fetched: %w", source, err)
 	}
 
@@ -45,20 +45,21 @@ func (r *AggregatorRepository) LastFetch(
 		FROM aggregators WHERE source = ?
 	`
 
-	var fetch domain.AggregatorFetch
+	read := func(ctx context.Context, tx *sql.Tx) (domain.AggregatorFetch, error) {
+		var fetch domain.AggregatorFetch
 
-	read := func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, query, int64(within/time.Second), source)
 
 		err := row.Scan(timeColumn{&fetch.FetchedAt}, &fetch.Recent)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return domain.AggregatorFetch{}, nil
 		}
 
-		return err
+		return fetch, err
 	}
 
-	if err := r.database.Read(ctx, read); err != nil {
+	fetch, err := db.ReadValue(ctx, r.database, read)
+	if err != nil {
 		return domain.AggregatorFetch{}, fmt.Errorf("read the last fetch of aggregator %s: %w", source, err)
 	}
 

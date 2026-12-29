@@ -33,18 +33,15 @@ func (r *ProfileRepository) Save(ctx context.Context, profile domain.Profile) (d
 		return domain.ProfileVersion{}, false, fmt.Errorf("save the profile: %w", err)
 	}
 
-	var (
-		saved   domain.ProfileVersion
+	type savedProfile struct {
+		version domain.ProfileVersion
 		changed bool
-	)
+	}
 
-	save := func(ctx context.Context, tx *sql.Tx) error {
-		insert := func() error {
-			var err error
-			saved, _, err = scanProfileVersion(tx.QueryRowContext(ctx, insertQuery, string(document)))
-			changed = err == nil
-
-			return err
+	save := func(ctx context.Context, tx *sql.Tx) (savedProfile, error) {
+		insert := func() (savedProfile, error) {
+			inserted, _, err := scanProfileVersion(tx.QueryRowContext(ctx, insertQuery, string(document)))
+			return savedProfile{version: inserted, changed: true}, err
 		}
 
 		latest, latestDocument, err := scanProfileVersion(tx.QueryRowContext(ctx, latestProfileQuery))
@@ -53,36 +50,32 @@ func (r *ProfileRepository) Save(ctx context.Context, profile domain.Profile) (d
 		}
 
 		if err != nil {
-			return err
+			return savedProfile{}, err
 		}
 
 		if latestDocument == string(document) {
-			saved = latest
-			return nil
+			return savedProfile{version: latest}, nil
 		}
 
 		return insert()
 	}
 
-	if err := r.database.Write(ctx, save); err != nil {
+	saved, err := db.WriteValue(ctx, r.database, save)
+	if err != nil {
 		return domain.ProfileVersion{}, false, fmt.Errorf("save the profile: %w", err)
 	}
 
-	return saved, changed, nil
+	return saved.version, saved.changed, nil
 }
 
 // Latest returns the latest version of the profile. It returns ErrNotFound if the profile was never saved.
 func (r *ProfileRepository) Latest(ctx context.Context) (domain.ProfileVersion, error) {
-	var latest domain.ProfileVersion
-
-	read := func(ctx context.Context, tx *sql.Tx) error {
-		var err error
-		latest, _, err = scanProfileVersion(tx.QueryRowContext(ctx, latestProfileQuery))
-
-		return err
+	read := func(ctx context.Context, tx *sql.Tx) (domain.ProfileVersion, error) {
+		latest, _, err := scanProfileVersion(tx.QueryRowContext(ctx, latestProfileQuery))
+		return latest, err
 	}
 
-	err := r.database.Read(ctx, read)
+	latest, err := db.ReadValue(ctx, r.database, read)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ProfileVersion{}, fmt.Errorf("profile: %w", ErrNotFound)
 	}
