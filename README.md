@@ -12,8 +12,8 @@ Status: alpha. Commands and tools can change between versions.
 - It reads remote job sites: Remotive, Remote OK, Jobicy, Himalayas and the Hacker News "Who is hiring?" thread. It
   keeps only the jobs that meet your saved searches.
 - It records the status of each job (new, shortlisted, applied, interviewing, offer and others) and your notes.
-- It keeps your profile from your CV, and the CV and the cover letter that the model writes for each job. It does not
-  send applications: you send them.
+- It keeps your profile from your CV, and the CV and the cover letter that the model writes for each job. It makes a
+  PDF of the CV that an ATS can read. It does not send applications: you send them.
 - It gives these steps to an AI harness as MCP tools. The model of the harness does the thinking, so hirerelay needs
   no API key.
 
@@ -56,7 +56,8 @@ If macOS stops `hirerelay` because it cannot check the developer, run `xattr -d 
 In the harness, write "Set up my job search". The model asks for your CV and fills in your profile, asks what jobs
 you look for, saves a search and runs the first search. To update the profile later, give the model your new CV.
 To apply for a job, write "Help me apply for job 12". The model writes a CV and a cover letter from your profile and
-saves them. After you send the application, tell the model, and it records the application.
+saves them. Ask for a PDF of the CV: the model gives you the path of the file to attach. After you send the
+application, tell the model, and it records the application.
 
 From the command line:
 
@@ -68,6 +69,7 @@ hirerelay jobs
 hirerelay job 12 --status shortlisted --note "good team"
 hirerelay profile
 hirerelay applications --state sent
+hirerelay applications export 7
 ```
 
 `hirerelay doctor` checks the installation.
@@ -78,6 +80,8 @@ hirerelay applications --state sent
   - macOS: `~/Library/Application Support/hirerelay/hirerelay.db`
   - Windows: `%APPDATA%\hirerelay\hirerelay.db`
   - Linux: `~/.local/share/hirerelay/hirerelay.db`
+- hirerelay writes the PDF of a CV to `Documents/hirerelay` in your home folder, one folder for each application. To
+  use another folder, give `--export-dir` or set `HIRERELAY_EXPORT_DIR`.
 - hirerelay sends requests only to the job sources. It sends no telemetry.
 - In a harness, the results of the tools go to the model provider of the harness.
 - A posting is text from another site. hirerelay tells the model to use it as data, not as instructions.
@@ -89,4 +93,5 @@ sites ask to name the site and link to the posting, so hirerelay shows the sourc
 
 ## License
 
-hirerelay is under [AGPL-3.0](LICENSE). The `sources` module is under [Apache-2.0](sources/LICENSE).
+hirerelay is under [AGPL-3.0](LICENSE). The `sources` module is under [Apache-2.0](sources/LICENSE). The Noto Sans
+fonts in the binary are under the [SIL Open Font License 1.1](internal/render/fonts/OFL.txt).

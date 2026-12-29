@@ -93,7 +93,7 @@ func TestLoad(t *testing.T) {
 	t.Run("an explicit path is made absolute", func(t *testing.T) {
 		t.Parallel()
 
-		cfg, err := Load("relative.db", false)
+		cfg, err := Load("relative.db", "", false)
 		if err != nil {
 			t.Fatalf("load: %v", err)
 		}
@@ -111,7 +111,7 @@ func TestLoad(t *testing.T) {
 	t.Run("no path means the default data folder", func(t *testing.T) {
 		t.Parallel()
 
-		cfg, err := Load("", false)
+		cfg, err := Load("", "", false)
 		if err != nil {
 			t.Fatalf("load: %v", err)
 		}
@@ -129,18 +129,57 @@ func TestLoad(t *testing.T) {
 	t.Run("verbose lowers the log level to debug", func(t *testing.T) {
 		t.Parallel()
 
-		quiet, err := Load("a.db", false)
+		quiet, err := Load("a.db", "", false)
 		if err != nil {
 			t.Fatalf("load: %v", err)
 		}
 
-		verbose, err := Load("a.db", true)
+		verbose, err := Load("a.db", "", true)
 		if err != nil {
 			t.Fatalf("load verbose: %v", err)
 		}
 
 		if quiet.LogLevel != slog.LevelWarn || verbose.LogLevel != slog.LevelDebug {
 			t.Fatalf("levels = %v / %v, want WARN / DEBUG", quiet.LogLevel, verbose.LogLevel)
+		}
+	})
+}
+
+func TestLoad_exportDir(t *testing.T) {
+	t.Parallel()
+
+	t.Run("an explicit folder is made absolute", func(t *testing.T) {
+		t.Parallel()
+
+		cfg, err := Load("a.db", "exports", false)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+
+		want, err := filepath.Abs("exports")
+		if err != nil {
+			t.Fatalf("abs: %v", err)
+		}
+
+		if cfg.ExportDir != want {
+			t.Fatalf("ExportDir = %q, want %q", cfg.ExportDir, want)
+		}
+	})
+
+	t.Run("no folder means hirerelay in Documents", func(t *testing.T) {
+		t.Parallel()
+
+		home := filepath.Join("/", "home", "ana")
+		if got, want := defaultExportDir(home), filepath.Join(home, "Documents", "hirerelay"); got != want {
+			t.Fatalf("defaultExportDir = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("no home folder means no default folder", func(t *testing.T) {
+		t.Parallel()
+
+		if got := defaultExportDir(""); got != "" {
+			t.Fatalf("defaultExportDir without home = %q, want empty", got)
 		}
 	})
 }
@@ -152,5 +191,9 @@ func TestValidate(t *testing.T) {
 		if err := (Config{DBPath: path}).Validate(); err == nil {
 			t.Errorf("Validate accepted DBPath %q", path)
 		}
+	}
+
+	if err := (Config{DBPath: "/a.db", ExportDir: "exports"}).Validate(); err == nil {
+		t.Error("Validate accepted a relative ExportDir")
 	}
 }

@@ -130,8 +130,8 @@ func applyPrompt() Prompt {
 		"4. Write a CV for the job in Markdown with only the facts of my profile, the facts that matter for the job " +
 		"first. Write a short cover letter, or the text of the email if I apply by email.\n" +
 		"5. Show me the texts, change them as I ask, and save them with save_application.\n" +
-		"6. If you can make a PDF or a DOCX of the CV, or an email draft with the letter and the CV, offer it. Do " +
-		"not send anything.\n" +
+		"6. When I need a CV file, call export_application and give me the path of the PDF. If you can make an " +
+		"email draft with the letter, offer it, and I attach the PDF. Do not send anything.\n" +
 		"7. When I tell you that I sent the application, call mark_application_sent."
 
 	apply := func(arguments map[string]string) string {
