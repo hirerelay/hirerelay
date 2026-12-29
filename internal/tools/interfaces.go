@@ -28,6 +28,11 @@ type SavedSearchService interface {
 	Save(ctx context.Context, name string, criteria domain.JobCriteria) (domain.SavedSearch, bool, error)
 }
 
+type ProfileService interface {
+	Save(ctx context.Context, profile domain.Profile) (domain.ProfileVersion, bool, error)
+	Current(ctx context.Context) (domain.ProfileVersion, error)
+}
+
 type JobUseCase interface {
 	Matching(ctx context.Context, filter domain.JobFilter, searchName string) (services.JobPage, error)
 	Add(ctx context.Context, manual domain.ManualJob) (services.AddedJob, error)

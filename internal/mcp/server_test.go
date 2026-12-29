@@ -71,6 +71,7 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 		searchUseCase,
 		savedSearchService,
 		savedSearchUseCase,
+		services.NewProfileService(repositories.NewProfileRepository(database)),
 	)
 	server := mcp.NewServer(logger, "test", registry)
 	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
@@ -205,6 +206,8 @@ func TestServer(t *testing.T) {
 			"list_searches":   {readOnly: true},
 			"save_search":     {},
 			"delete_search":   {},
+			"get_profile":     {readOnly: true},
+			"save_profile":    {},
 		}
 		if len(got) != len(want) {
 			t.Errorf("tools = %v, want %d tools", got, len(want))
@@ -334,11 +337,52 @@ func TestServer(t *testing.T) {
 		}
 	})
 
+	t.Run("save_profile adds a version that get_profile gives", func(t *testing.T) {
+		t.Parallel()
+
+		session, _ := connect(t)
+
+		type profile struct {
+			Version int `json:"version"`
+			Profile struct {
+				Name       string `json:"name"`
+				Experience []struct {
+					Company string `json:"company"`
+				} `json:"experience"`
+			} `json:"profile"`
+			Missing []string `json:"missing"`
+			Changed bool     `json:"changed"`
+		}
+
+		empty := decode[profile](t, call(t, session, "get_profile", `{}`))
+		if empty.Version != 0 || len(empty.Missing) != 10 {
+			t.Fatalf("profile before the first save = %+v, want version 0 with each section missing", empty)
+		}
+
+		arguments := `{"name":" Maria ","experience":[{"company":"Acme","title":"PM","start":"2021-03"}]}`
+		saved := decode[profile](t, call(t, session, "save_profile", arguments))
+		if !saved.Changed || saved.Version == 0 || saved.Profile.Name != "Maria" {
+			t.Fatalf("saved = %+v, want a new version for Maria", saved)
+		}
+
+		again := decode[profile](t, call(t, session, "save_profile", arguments))
+		if again.Changed || again.Version != saved.Version {
+			t.Fatalf("saved again = %+v, want version %d unchanged", again, saved.Version)
+		}
+
+		got := decode[profile](t, call(t, session, "get_profile", `{}`))
+		experience := got.Profile.Experience
+		if got.Version != saved.Version || len(experience) != 1 || experience[0].Company != "Acme" {
+			t.Fatalf("get_profile = %+v, want version %d with the job at Acme", got, saved.Version)
+		}
+	})
+
 	t.Run("errors are tool results that the model can read", func(t *testing.T) {
 		t.Parallel()
 
 		session, repository := connect(t)
 		id := addJob(t, repository, "Go Developer")
+		dateInWords := `{"experience":[{"company":"Acme","title":"PM","start":"March 2021"}]}`
 
 		for _, tc := range []struct {
 			tool, arguments, want string
@@ -353,6 +397,9 @@ func TestServer(t *testing.T) {
 			{"save_search", `{"name":"x","workplaces":["office"]}`, "use one of: remote, hybrid, onsite"},
 			{"list_jobs", `{"search":"missing"}`, "there are no saved searches"},
 			{"delete_search", `{"name":"missing"}`, "not found"},
+			{"save_profile", `{}`, "give at least one section"},
+			{"save_profile", `{"languages":[{"name":"English","level":"fluent"}]}`, "use one of: native, c2"},
+			{"save_profile", dateInWords, "experience 1: start"},
 		} {
 			result := call(t, session, tc.tool, tc.arguments)
 			if !result.IsError || !strings.Contains(text(result), tc.want) {

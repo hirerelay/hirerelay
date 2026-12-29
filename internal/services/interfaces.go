@@ -38,6 +38,11 @@ type savedSearchRepository interface {
 	DeleteByName(ctx context.Context, name string) error
 }
 
+type profileRepository interface {
+	Save(ctx context.Context, profile domain.Profile) (domain.ProfileVersion, bool, error)
+	Latest(ctx context.Context) (domain.ProfileVersion, error)
+}
+
 type aggregatorRepository interface {
 	MarkFetched(ctx context.Context, source string) error
 	LastFetch(ctx context.Context, source string, within time.Duration) (domain.AggregatorFetch, error)

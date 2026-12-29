@@ -51,8 +51,8 @@ If macOS stops `hirerelay` because it cannot check the developer, run `xattr -d 
 
 ## First steps
 
-In the harness, write "Set up my job search". The model asks what jobs you look for, saves a search and runs the
-first search.
+In the harness, write "Set up my job search". The model asks for your CV and fills in your profile, asks what jobs
+you look for, saves a search and runs the first search. To update the profile later, give the model your new CV.
 
 From the command line:
 
@@ -62,6 +62,7 @@ hirerelay watch add greenhouse:gitlab
 hirerelay search
 hirerelay jobs
 hirerelay job 12 --status shortlisted --note "good team"
+hirerelay profile
 ```
 
 `hirerelay doctor` checks the installation.

@@ -177,8 +177,9 @@ func TestServer_prompts(t *testing.T) {
 			names = append(names, prompt.Name)
 		}
 
-		if got := strings.Join(names, ","); got != "add_company,daily_search,review_jobs,start" {
-			t.Fatalf("prompts = %s, want add_company, daily_search, review_jobs and start", got)
+		want := "add_company,daily_search,review_jobs,start,update_profile"
+		if got := strings.Join(names, ","); got != want {
+			t.Fatalf("prompts = %s, want %s", got, want)
 		}
 	})
 
