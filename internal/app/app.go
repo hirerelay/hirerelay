@@ -42,6 +42,11 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				Usage:   "database file (default: hirerelay.db in the user data folder)",
 				Sources: cli.EnvVars("HIRERELAY_DB"),
 			},
+			&cli.StringFlag{
+				Name:    "export-dir",
+				Usage:   "folder for the exported files (default: hirerelay in the Documents folder)",
+				Sources: cli.EnvVars("HIRERELAY_EXPORT_DIR"),
+			},
 			&cli.BoolFlag{
 				Name:    "verbose",
 				Usage:   "log debug details to stderr",
@@ -49,7 +54,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			},
 		},
 		Before: func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
-			cfg, err := config.Load(cmd.String("db"), cmd.Bool("verbose"))
+			cfg, err := config.Load(cmd.String("db"), cmd.String("export-dir"), cmd.Bool("verbose"))
 			if err != nil {
 				return ctx, err
 			}
@@ -231,6 +236,16 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 					filter := domain.ApplicationFilter{State: domain.ApplicationState(cmd.String("state"))}
 
 					return rp.ApplicationsCommand().Run(ctx, filter)
+				},
+				Commands: []*cli.Command{
+					{
+						Name:      "export",
+						Usage:     "write the CV of an application as a PDF file and show its path",
+						Arguments: []cli.Argument{&cli.IntArg{Name: "id", UsageText: "<id>"}},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							return rp.ExportApplicationCommand().Run(ctx, int64(cmd.IntArg("id")))
+						},
+					},
 				},
 			},
 			{

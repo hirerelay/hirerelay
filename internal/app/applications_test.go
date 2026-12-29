@@ -5,6 +5,8 @@ package app_test
 import (
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -82,6 +84,42 @@ func TestApplicationsCommand(t *testing.T) {
 
 		if !strings.Contains(output, fmt.Sprintf("%d  ", draft)) || strings.Contains(output, "linkedin") {
 			t.Fatalf("applications --state draft has more than draft %d (sent %d):\n%s", draft, sent, output)
+		}
+	})
+
+	t.Run("export writes the CV as a PDF into the export folder and prints the path", func(t *testing.T) {
+		t.Parallel()
+
+		path, exportDir := dbPath(t), t.TempDir()
+		jobID := addJob(t, path, "Go Developer")
+		application := domain.Application{JobID: jobID, Channel: domain.ChannelEmail, CV: "# Maria"}
+		id := addApplication(t, path, application, false)
+
+		output, err := run(t, "--db", path, "--export-dir", exportDir, "applications", "export", fmt.Sprint(id))
+		if err != nil {
+			t.Fatalf("applications export: %v", err)
+		}
+
+		pdfPath := filepath.Join(exportDir, fmt.Sprintf("%d Acme Go Developer", id), "CV.pdf")
+		if !strings.Contains(output, "Go Developer at Acme") || !strings.Contains(output, pdfPath) {
+			t.Fatalf("output has no job or no %s:\n%s", pdfPath, output)
+		}
+
+		if _, err := os.Stat(pdfPath); err != nil {
+			t.Fatalf("the PDF is not there: %v", err)
+		}
+	})
+
+	t.Run("export of an application without a CV says so", func(t *testing.T) {
+		t.Parallel()
+
+		path := dbPath(t)
+		jobID := addJob(t, path, "Go Developer")
+		id := addApplication(t, path, domain.Application{JobID: jobID, Channel: domain.ChannelEmail}, false)
+
+		_, err := run(t, "--db", path, "--export-dir", t.TempDir(), "applications", "export", fmt.Sprint(id))
+		if err == nil || !strings.Contains(err.Error(), "has no CV text") {
+			t.Fatalf("err = %v, want the missing CV", err)
 		}
 	})
 

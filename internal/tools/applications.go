@@ -57,6 +57,15 @@ type markApplicationSentOutput struct {
 	Job         jobSummary        `json:"job" jsonschema:"the job after the change of its status"`
 }
 
+type exportApplicationInput struct {
+	ID int64 `json:"id" jsonschema:"the ID of the application"`
+}
+
+type exportApplicationOutput struct {
+	CVPath      string             `json:"cv_path" jsonschema:"the path of the PDF file on the computer of the user"`
+	Application applicationSummary `json:"application"`
+}
+
 type listApplicationsInput struct {
 	State string `json:"state,omitempty" jsonschema:"show only the drafts or only the sent applications"`
 }
@@ -127,6 +136,36 @@ func markApplicationSentTool(applicationUseCase ApplicationUseCase) Tool {
 			"of sending.",
 		SideEffect: SideEffectLocal,
 	}, markApplicationSent)
+}
+
+func exportApplicationTool(applicationUseCase ApplicationUseCase) Tool {
+	exportApplication := func(ctx context.Context, input exportApplicationInput) (exportApplicationOutput, error) {
+		exported, err := applicationUseCase.Export(ctx, input.ID)
+		if err != nil {
+			return exportApplicationOutput{}, err
+		}
+
+		output := exportApplicationOutput{
+			CVPath:      exported.CVPath,
+			Application: applicationSummaryOf(exported.JobApplication),
+		}
+
+		return output, nil
+	}
+
+	return mustNewTool(Tool{
+		Name:  "export_application",
+		Title: "Export the CV of an application as a PDF",
+		Description: "Write the CV of an application as a PDF file on the computer of the user and give its path. " +
+			"Call it when the user needs a CV file, for an email or for a form on a career page. The PDF has one " +
+			"column, which an ATS reads well. It shows the Markdown of the CV: headings, paragraphs, lists, bold, " +
+			"italic and links; tables and images become text. The font has Latin, Greek and Cyrillic letters: an " +
+			"emoji or a different script gives an error, so remove such characters and save the draft again. A " +
+			"new export replaces the file. The cover letter is not exported: it goes into the email or the form " +
+			"as text. Tell the user the path: the user attaches the file, hirerelay does not send it. For DOCX or " +
+			"a different layout, make the file yourself from the saved CV, if you can make files.",
+		SideEffect: SideEffectLocal,
+	}, exportApplication)
 }
 
 func listApplicationsTool(applicationUseCase ApplicationUseCase) Tool {

@@ -55,6 +55,10 @@ func (s *ApplicationService) MarkSent(ctx context.Context, id int64) (domain.App
 	return s.repository.MarkSent(ctx, id)
 }
 
+func (s *ApplicationService) ByID(ctx context.Context, id int64) (domain.Application, error) {
+	return s.repository.ByID(ctx, id)
+}
+
 // ForJob returns the applications for a job, oldest first.
 func (s *ApplicationService) ForJob(ctx context.Context, jobID int64) ([]domain.Application, error) {
 	return s.repository.ForJob(ctx, jobID)

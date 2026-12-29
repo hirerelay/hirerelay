@@ -41,6 +41,7 @@ type JobUseCase interface {
 type ApplicationUseCase interface {
 	Save(ctx context.Context, application domain.Application) (domain.Application, error)
 	MarkSent(ctx context.Context, id int64) (usecases.JobApplication, error)
+	Export(ctx context.Context, id int64) (usecases.ExportedApplication, error)
 	Matching(ctx context.Context, filter domain.ApplicationFilter) ([]usecases.JobApplication, error)
 }
 

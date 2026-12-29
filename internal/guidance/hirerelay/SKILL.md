@@ -94,8 +94,13 @@ job and its last note.
 4. Show the texts to the user and change them as the user asks. If the user tells you a new fact, use it and offer
    to add it to the profile.
 5. Save the texts with save_application. To change a saved draft, give its id and all the fields again.
-6. If you can make files, offer a PDF or a DOCX of the CV. If you can make an email draft, for example with a Gmail
-   connector, and the user applies by email, offer to make the draft with the letter and the CV. Do not send it.
+6. When the user needs a CV file, call export_application and give the user the path of the PDF. The letter stays
+   text: it goes into the email or the form. If you can make an email draft, for example with a Gmail connector, and
+   the user applies by email, offer to make the draft with the letter, and tell the user to attach the PDF. Do not
+   send it. If the user asks for a format or a layout that export_application does not make, such as DOCX or a
+   different design, and you can make files, make the file from the saved CV. If you write files on the computer of
+   the user, put it next to the PDF that export_application gives. Tell the user that an ATS reads two columns,
+   tables and images less well.
 7. When the user tells you that they sent the application, call mark_application_sent. It sets the status of the
    job to applied.
 
@@ -118,7 +123,9 @@ save it with add_job. Copy the fields only from the posting, and leave out a fie
 ## What hirerelay cannot do yet
 
 - It does not rank the jobs by fit. You judge the fit from the description, the profile and the saved search.
-- It keeps the CV and the cover letter only as Markdown. It does not make PDF or DOCX files.
+- It makes a PDF of the CV with one layout, and no DOCX. The PDF font has Latin, Greek and Cyrillic letters, but no
+  emoji and no other scripts. It does not make a file of the cover letter. A harness that can make files can make
+  other formats from the saved texts.
 - It does not send applications or emails. The user sends them.
 - It reads career pages only on Greenhouse, Lever and Ashby. For a posting on another site, use add_job.
 - It does not read LinkedIn, Indeed or email. The user can give you such postings, and you save them with add_job.

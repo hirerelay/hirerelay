@@ -4,6 +4,9 @@ package usecases_test
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
@@ -202,4 +205,53 @@ func TestJobUseCase_Details(t *testing.T) {
 	if _, err := f.jobUseCase.Details(t.Context(), 99); !errors.Is(err, repositories.ErrNotFound) {
 		t.Fatalf("Details of a missing job: err = %v, want ErrNotFound", err)
 	}
+}
+
+func TestApplicationUseCase_Export(t *testing.T) {
+	t.Parallel()
+
+	t.Run("writes the CV of a sent application, named after the user in the profile", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		jobID := f.addJob(t, "1", "Product Manager", "Limassol, Cyprus")
+
+		if _, _, err := f.profileService.Save(t.Context(), domain.Profile{Name: "Maria Ivanova"}); err != nil {
+			t.Fatalf("save the profile: %v", err)
+		}
+
+		draft := f.saveApplication(t, jobID)
+		if _, err := f.applicationUseCase.MarkSent(t.Context(), draft.ID); err != nil {
+			t.Fatalf("mark sent: %v", err)
+		}
+
+		exported, err := f.applicationUseCase.Export(t.Context(), draft.ID)
+		if err != nil {
+			t.Fatalf("Export: %v", err)
+		}
+
+		folder := fmt.Sprintf("%d Acme Product Manager", draft.ID)
+		if want := filepath.Join(f.exportFolder, folder, "Maria_Ivanova_CV.pdf"); exported.CVPath != want {
+			t.Fatalf("CVPath = %q, want %q", exported.CVPath, want)
+		}
+
+		if exported.Job.ID != jobID || exported.Application.ID != draft.ID {
+			t.Fatalf("exported job %d, application %d; want %d, %d",
+				exported.Job.ID, exported.Application.ID, jobID, draft.ID)
+		}
+
+		if _, err := os.Stat(exported.CVPath); err != nil {
+			t.Fatalf("the PDF is not there: %v", err)
+		}
+	})
+
+	t.Run("an application that does not exist gives ErrNotFound", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+
+		if _, err := f.applicationUseCase.Export(t.Context(), 99); !errors.Is(err, repositories.ErrNotFound) {
+			t.Fatalf("err = %v, want ErrNotFound", err)
+		}
+	})
 }

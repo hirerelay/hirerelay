@@ -18,15 +18,17 @@ const (
 	dbFileName = "hirerelay.db"
 )
 
-// Config is the validated configuration of one run.
+// Config is the validated configuration of one run. ExportDir is empty when the user has no home folder and gives no
+// folder: then an export fails and tells how to give one.
 type Config struct {
-	DBPath   string
-	LogLevel slog.Level
+	DBPath    string
+	ExportDir string
+	LogLevel  slog.Level
 }
 
 // Load makes the configuration from the global flag values. It adds the default values and validates the result.
-func Load(dbPath string, verbose bool) (Config, error) {
-	cfg := Config{DBPath: dbPath, LogLevel: slog.LevelWarn}
+func Load(dbPath, exportDir string, verbose bool) (Config, error) {
+	cfg := Config{DBPath: dbPath, ExportDir: exportDir, LogLevel: slog.LevelWarn}
 	if verbose {
 		cfg.LogLevel = slog.LevelDebug
 	}
@@ -47,6 +49,17 @@ func Load(dbPath string, verbose bool) (Config, error) {
 
 	cfg.DBPath = abs
 
+	if cfg.ExportDir == "" {
+		home, _ := os.UserHomeDir()
+		cfg.ExportDir = defaultExportDir(home)
+	}
+
+	if cfg.ExportDir != "" {
+		if cfg.ExportDir, err = filepath.Abs(cfg.ExportDir); err != nil {
+			return Config{}, fmt.Errorf("export folder %q: %w", exportDir, err)
+		}
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -63,7 +76,21 @@ func (c Config) Validate() error {
 		return fmt.Errorf("database path %q must be absolute", c.DBPath)
 	}
 
+	if c.ExportDir != "" && !filepath.IsAbs(c.ExportDir) {
+		return fmt.Errorf("export folder %q must be absolute", c.ExportDir)
+	}
+
 	return nil
+}
+
+// defaultExportDir gives the folder hirerelay in the Documents folder of the user, where the user finds an exported
+// file to attach it. It gives an empty string without a home folder.
+func defaultExportDir(home string) string {
+	if home == "" {
+		return ""
+	}
+
+	return filepath.Join(home, "Documents", appName)
 }
 
 // DefaultDBPath gives the database file in the user data folder, which hirerelay uses without --db.

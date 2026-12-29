@@ -15,10 +15,15 @@ type aggregatorService interface {
 }
 
 type applicationService interface {
+	ByID(ctx context.Context, id int64) (domain.Application, error)
 	Save(ctx context.Context, application domain.Application) (domain.Application, error)
 	MarkSent(ctx context.Context, id int64) (domain.Application, error)
 	ForJob(ctx context.Context, jobID int64) ([]domain.Application, error)
 	Matching(ctx context.Context, filter domain.ApplicationFilter) ([]domain.Application, error)
+}
+
+type exportService interface {
+	WriteCV(ctx context.Context, application domain.Application, job domain.Job, name string) (string, error)
 }
 
 type jobService interface {

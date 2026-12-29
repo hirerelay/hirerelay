@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,7 +75,8 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 		savedSearchService,
 		savedSearchUseCase,
 		profileService,
-		usecases.NewApplicationUseCase(applicationService, jobService, profileService),
+		usecases.NewApplicationUseCase(
+			applicationService, jobService, profileService, services.NewExportService(t.TempDir())),
 	)
 	server := mcp.NewServer(logger, "test", registry)
 	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
@@ -213,6 +215,7 @@ func TestServer(t *testing.T) {
 			"save_profile":          {},
 			"save_application":      {},
 			"mark_application_sent": {},
+			"export_application":    {},
 			"list_applications":     {readOnly: true},
 		}
 		if len(got) != len(want) {
@@ -426,6 +429,23 @@ func TestServer(t *testing.T) {
 			t.Fatalf("mark_application_sent = %+v, want a sent application and an applied job", sent)
 		}
 
+		type exportOutput struct {
+			CVPath      string `json:"cv_path"`
+			Application struct {
+				ID    int64  `json:"id"`
+				State string `json:"state"`
+			} `json:"application"`
+		}
+
+		exported := decode[exportOutput](t, call(t, session, "export_application", fmt.Sprintf(`{"id":%d}`, draft.ID)))
+		if filepath.Base(exported.CVPath) != "Maria_CV.pdf" || exported.Application.State != "sent" {
+			t.Fatalf("export_application = %+v, want Maria_CV.pdf of the sent application", exported)
+		}
+
+		if _, err := os.Stat(exported.CVPath); err != nil {
+			t.Fatalf("export_application did not write the PDF: %v", err)
+		}
+
 		type listOutput struct {
 			Applications []struct {
 				ID       int64  `json:"id"`
@@ -477,6 +497,7 @@ func TestServer(t *testing.T) {
 			{"save_application", fmt.Sprintf(`{"job_id":%d,"channel":"fax"}`, id), "use one of: email, career_page"},
 			{"save_application", fmt.Sprintf(`{"id":42,"job_id":%d,"channel":"email"}`, id), "application 42"},
 			{"mark_application_sent", `{"id":42}`, "application 42: not found"},
+			{"export_application", `{"id":42}`, "application 42: not found"},
 			{"list_applications", `{"state":"archived"}`, "use one of: draft, sent"},
 		} {
 			result := call(t, session, tc.tool, tc.arguments)

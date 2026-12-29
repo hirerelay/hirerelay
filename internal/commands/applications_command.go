@@ -86,3 +86,27 @@ func dateOf(application domain.Application) time.Time {
 
 	return application.UpdatedAt
 }
+
+// ExportApplicationCommand writes the CV of an application as a PDF file and prints the path of the file.
+type ExportApplicationCommand struct {
+	applicationUseCase ApplicationUseCase
+	out                io.Writer
+}
+
+func NewExportApplicationCommand(applicationUseCase ApplicationUseCase, out io.Writer) *ExportApplicationCommand {
+	return &ExportApplicationCommand{applicationUseCase: applicationUseCase, out: out}
+}
+
+func (c *ExportApplicationCommand) Run(ctx context.Context, id int64) error {
+	exported, err := c.applicationUseCase.Export(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	job := exported.Job
+	p := &printer{out: c.out}
+	p.printf("The CV of application %d for %s at %s is in:\n", id, singleLine(job.Title), singleLine(job.Company))
+	p.printf("%s\n", singleLine(exported.CVPath))
+
+	return p.err
+}

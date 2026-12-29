@@ -70,6 +70,7 @@ type ResourceProvider struct {
 	savedSearchService    *services.SavedSearchService
 	profileService        *services.ProfileService
 	applicationService    *services.ApplicationService
+	exportService         *services.ExportService
 	jobUseCase            *usecases.JobUseCase
 	watchlistUseCase      *usecases.WatchlistUseCase
 	savedSearchUseCase    *usecases.SavedSearchUseCase
@@ -77,21 +78,22 @@ type ResourceProvider struct {
 	applicationUseCase    *usecases.ApplicationUseCase
 	mcpServer             *mcpsdk.Server
 
-	initCommand          *commands.InitCommand
-	doctorCommand        *commands.DoctorCommand
-	jobsCommand          *commands.JobsCommand
-	jobCommand           *commands.JobCommand
-	searchCommand        *commands.SearchCommand
-	watchlistCommand     *commands.WatchlistCommand
-	watchCommand         *commands.WatchCommand
-	unwatchCommand       *commands.UnwatchCommand
-	connectCommand       *commands.ConnectCommand
-	addCommand           *commands.AddCommand
-	savedSearchesCommand *commands.SavedSearchesCommand
-	saveSearchCommand    *commands.SaveSearchCommand
-	removeSearchCommand  *commands.RemoveSearchCommand
-	profileCommand       *commands.ProfileCommand
-	applicationsCommand  *commands.ApplicationsCommand
+	initCommand              *commands.InitCommand
+	doctorCommand            *commands.DoctorCommand
+	jobsCommand              *commands.JobsCommand
+	jobCommand               *commands.JobCommand
+	searchCommand            *commands.SearchCommand
+	watchlistCommand         *commands.WatchlistCommand
+	watchCommand             *commands.WatchCommand
+	unwatchCommand           *commands.UnwatchCommand
+	connectCommand           *commands.ConnectCommand
+	addCommand               *commands.AddCommand
+	savedSearchesCommand     *commands.SavedSearchesCommand
+	saveSearchCommand        *commands.SaveSearchCommand
+	removeSearchCommand      *commands.RemoveSearchCommand
+	profileCommand           *commands.ProfileCommand
+	applicationsCommand      *commands.ApplicationsCommand
+	exportApplicationCommand *commands.ExportApplicationCommand
 }
 
 func NewResourceProvider(cfg config.Config, stdin io.Reader, stdout, stderr io.Writer) *ResourceProvider {
@@ -331,10 +333,18 @@ func (rp *ResourceProvider) JobUseCase() *usecases.JobUseCase {
 	return rp.jobUseCase
 }
 
+func (rp *ResourceProvider) ExportService() *services.ExportService {
+	if rp.exportService == nil {
+		rp.exportService = services.NewExportService(rp.cfg.ExportDir)
+	}
+
+	return rp.exportService
+}
+
 func (rp *ResourceProvider) ApplicationUseCase() *usecases.ApplicationUseCase {
 	if rp.applicationUseCase == nil {
 		rp.applicationUseCase = usecases.NewApplicationUseCase(
-			rp.ApplicationService(), rp.JobService(), rp.ProfileService())
+			rp.ApplicationService(), rp.JobService(), rp.ProfileService(), rp.ExportService())
 	}
 
 	return rp.applicationUseCase
@@ -533,4 +543,12 @@ func (rp *ResourceProvider) ApplicationsCommand() *commands.ApplicationsCommand 
 	}
 
 	return rp.applicationsCommand
+}
+
+func (rp *ResourceProvider) ExportApplicationCommand() *commands.ExportApplicationCommand {
+	if rp.exportApplicationCommand == nil {
+		rp.exportApplicationCommand = commands.NewExportApplicationCommand(rp.ApplicationUseCase(), rp.stdout)
+	}
+
+	return rp.exportApplicationCommand
 }

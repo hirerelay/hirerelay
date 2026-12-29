@@ -15,19 +15,31 @@ type JobApplication struct {
 	Job         domain.Job
 }
 
+// ExportedApplication is an application with its job and the path of the exported CV.
+type ExportedApplication struct {
+	JobApplication
+
+	CVPath string
+}
+
 type ApplicationUseCase struct {
 	applicationService applicationService
 	jobService         jobService
 	profileService     profileService
+	exportService      exportService
 }
 
 func NewApplicationUseCase(
-	applicationService applicationService, jobService jobService, profileService profileService,
+	applicationService applicationService,
+	jobService jobService,
+	profileService profileService,
+	exportService exportService,
 ) *ApplicationUseCase {
 	return &ApplicationUseCase{
 		applicationService: applicationService,
 		jobService:         jobService,
 		profileService:     profileService,
+		exportService:      exportService,
 	}
 }
 
@@ -71,6 +83,37 @@ func (u *ApplicationUseCase) MarkSent(ctx context.Context, id int64) (JobApplica
 	}
 
 	return JobApplication{Application: application, Job: details.Job}, nil
+}
+
+// Export writes the CV of an application as a PDF file, named after the user in the current profile, and gives the
+// path. It works for drafts and for sent applications.
+func (u *ApplicationUseCase) Export(ctx context.Context, id int64) (ExportedApplication, error) {
+	application, err := u.applicationService.ByID(ctx, id)
+	if err != nil {
+		return ExportedApplication{}, err
+	}
+
+	details, err := u.jobService.Details(ctx, application.JobID)
+	if err != nil {
+		return ExportedApplication{}, err
+	}
+
+	current, err := u.profileService.Current(ctx)
+	if err != nil {
+		return ExportedApplication{}, err
+	}
+
+	path, err := u.exportService.WriteCV(ctx, application, details.Job, current.Profile.Name)
+	if err != nil {
+		return ExportedApplication{}, err
+	}
+
+	exported := ExportedApplication{
+		JobApplication: JobApplication{Application: application, Job: details.Job},
+		CVPath:         path,
+	}
+
+	return exported, nil
 }
 
 // Matching returns the applications that match the filter, each with its job, the last sent or changed first.

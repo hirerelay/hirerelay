@@ -5,9 +5,11 @@ go 1.26.0
 require (
 	github.com/cenkalti/backoff/v7 v7.0.3
 	github.com/google/jsonschema-go v0.4.3
+	github.com/gpdf-dev/gpdf v1.0.21
 	github.com/hirerelay/hirerelay/sources v0.1.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/urfave/cli/v3 v3.16.0
+	github.com/yuin/goldmark v1.8.8
 	modernc.org/sqlite v1.64.0
 )
 

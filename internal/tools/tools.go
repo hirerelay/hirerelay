@@ -64,6 +64,7 @@ func New(
 		saveProfileTool(profileService),
 		saveApplicationTool(applicationUseCase),
 		markApplicationSentTool(applicationUseCase),
+		exportApplicationTool(applicationUseCase),
 		listApplicationsTool(applicationUseCase),
 	}
 }

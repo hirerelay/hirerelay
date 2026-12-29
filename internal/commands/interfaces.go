@@ -51,6 +51,7 @@ type JobUseCase interface {
 }
 
 type ApplicationUseCase interface {
+	Export(ctx context.Context, id int64) (usecases.ExportedApplication, error)
 	Matching(ctx context.Context, filter domain.ApplicationFilter) ([]usecases.JobApplication, error)
 }
 

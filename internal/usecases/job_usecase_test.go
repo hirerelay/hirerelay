@@ -24,6 +24,7 @@ type fixture struct {
 	jobUseCase         *usecases.JobUseCase
 	savedSearchUseCase *usecases.SavedSearchUseCase
 	applicationUseCase *usecases.ApplicationUseCase
+	exportFolder       string
 }
 
 func newFixture(t *testing.T) fixture {
@@ -38,6 +39,8 @@ func newFixture(t *testing.T) fixture {
 	source := testsupport.NewFakeSource()
 	source.AddCareerPage("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
 	sourceService := services.NewSourceService(source)
+	exportFolder := t.TempDir()
+	exportService := services.NewExportService(exportFolder)
 
 	return fixture{
 		source:             source,
@@ -48,7 +51,9 @@ func newFixture(t *testing.T) fixture {
 		applicationService: applicationService,
 		jobUseCase:         usecases.NewJobUseCase(jobService, applicationService, savedSearchService, sourceService),
 		savedSearchUseCase: usecases.NewSavedSearchUseCase(savedSearchService, jobService),
-		applicationUseCase: usecases.NewApplicationUseCase(applicationService, jobService, profileService),
+		applicationUseCase: usecases.NewApplicationUseCase(
+			applicationService, jobService, profileService, exportService),
+		exportFolder: exportFolder,
 	}
 }
 
