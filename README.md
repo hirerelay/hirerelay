@@ -1,0 +1,86 @@
+# hirerelay
+
+hirerelay is a local job search agent. It finds jobs on the career pages of companies and on remote job sites, keeps
+them in a database on your computer, and records the status of each application. You use it from an AI harness, such
+as Claude Desktop or Codex, or from the command line.
+
+Status: alpha. Commands and tools can change between versions.
+
+## What it does
+
+- It reads the career pages of the companies that you follow: Greenhouse, Lever and Ashby.
+- It reads remote job sites: Remotive, Remote OK, Jobicy, Himalayas and the Hacker News "Who is hiring?" thread. It
+  keeps only the jobs that meet your saved searches.
+- It records the status of each job (new, shortlisted, applied, interviewing, offer and others) and your notes.
+- It gives these steps to an AI harness as MCP tools. The model of the harness does the thinking, so hirerelay needs
+  no API key.
+
+## Install
+
+### Claude Desktop
+
+1. From the [latest release](https://github.com/hirerelay/hirerelay/releases/latest), download:
+   - the bundle for your computer: `darwin-arm64` (Mac with Apple silicon), `darwin-amd64` (Mac with Intel),
+     `windows-amd64` or `windows-arm64`;
+   - `hirerelay-skill.zip`.
+2. Open the bundle. Claude Desktop shows the extension. Select **Install**.
+3. In Claude Desktop, select **Customize**, then **Skills**, then **Add** and **Upload skill**. Choose
+   `hirerelay-skill.zip`. The skill teaches Claude the steps of the job search.
+
+### Other harnesses
+
+1. From the [latest release](https://github.com/hirerelay/hirerelay/releases/latest), download the archive for your
+   computer. Put `hirerelay` in a folder on your `PATH`. Or install it with Go:
+
+   ```sh
+   go install github.com/hirerelay/hirerelay/cmd/hirerelay@latest
+   ```
+
+2. Connect the harness:
+
+   ```sh
+   hirerelay connect codex
+   ```
+
+   The harnesses are `claude-desktop`, `codex`, `gemini`, `antigravity`, `claude-code` and `grok`. `connect` adds the
+   MCP server and the skill, and keeps a backup of each file that it changes. For another MCP client,
+   `hirerelay connect generic` shows the entry to add.
+3. Restart the harness.
+
+If macOS stops `hirerelay` because it cannot check the developer, run `xattr -d com.apple.quarantine hirerelay`.
+
+## First steps
+
+In the harness, write "Set up my job search". The model asks what jobs you look for, saves a search and runs the
+first search.
+
+From the command line:
+
+```sh
+hirerelay searches save backend --title "backend engineer" --keywords go,python --workplace remote
+hirerelay watch add greenhouse:gitlab
+hirerelay search
+hirerelay jobs
+hirerelay job 12 --status shortlisted --note "good team"
+```
+
+`hirerelay doctor` checks the installation.
+
+## Your data
+
+- hirerelay keeps all data in one SQLite file. To use another file, give `--db` or set `HIRERELAY_DB`.
+  - macOS: `~/Library/Application Support/hirerelay/hirerelay.db`
+  - Windows: `%APPDATA%\hirerelay\hirerelay.db`
+  - Linux: `~/.local/share/hirerelay/hirerelay.db`
+- hirerelay sends requests only to the job sources. It sends no telemetry.
+- In a harness, the results of the tools go to the model provider of the harness.
+- A posting is text from another site. hirerelay tells the model to use it as data, not as instructions.
+
+## Job sources
+
+hirerelay reads the public APIs and feeds of the sources, and its User-Agent names the project. The terms of the job
+sites ask to name the site and link to the posting, so hirerelay shows the source and the link of each job.
+
+## License
+
+hirerelay is under [AGPL-3.0](LICENSE). The `sources` module is under [Apache-2.0](sources/LICENSE).
