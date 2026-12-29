@@ -75,30 +75,24 @@ func TestManifestFor(t *testing.T) {
 func TestRun(t *testing.T) {
 	t.Parallel()
 
-	t.Run("writes a bundle for each binary and the ZIP of the skill", func(t *testing.T) {
+	t.Run("writes the bundle of a macOS binary and the ZIP of the skill", func(t *testing.T) {
 		t.Parallel()
 
-		binaries, license := t.TempDir(), writeTempFile(t, "LICENSE", "license text")
-		writeBinary(t, binaries, "darwin-arm64", "hirerelay", "mac binary")
-		writeBinary(t, binaries, "windows-amd64", "hirerelay.exe", "windows binary")
-		out := t.TempDir()
+		opts := testOptions(t, "darwin_arm64_v8.0", "hirerelay", "mac binary")
 
 		var stdout bytes.Buffer
-		if err := run(&stdout, "0.1.0", binaries, out, license); err != nil {
+		if err := run(&stdout, opts); err != nil {
 			t.Fatalf("run: %v", err)
 		}
 
-		for _, name := range []string{
-			"hirerelay-0.1.0-darwin-arm64.mcpb",
-			"hirerelay-0.1.0-windows-amd64.mcpb",
-			"hirerelay-skill.zip",
-		} {
-			if !strings.Contains(stdout.String(), filepath.Join(out, name)) {
-				t.Errorf("output does not name %s:\n%s", name, stdout.String())
+		bundle := filepath.Join(opts.out, "hirerelay-0.1.0-darwin-arm64.mcpb")
+		for _, path := range []string{bundle, filepath.Join(opts.out, "hirerelay-skill.zip")} {
+			if !strings.Contains(stdout.String(), path) {
+				t.Errorf("output does not name %s:\n%s", path, stdout.String())
 			}
 		}
 
-		files := readBundle(t, filepath.Join(out, "hirerelay-0.1.0-darwin-arm64.mcpb"))
+		files := readZip(t, bundle)
 
 		if string(files["server/hirerelay"].content) != "mac binary" || files["server/hirerelay"].mode.Perm() != 0o755 {
 			t.Errorf("binary = %q with mode %v, want the mac binary with mode 755",
@@ -113,45 +107,73 @@ func TestRun(t *testing.T) {
 		if err := json.Unmarshal(files["manifest.json"].content, &decoded); err != nil || decoded.Version != "0.1.0" {
 			t.Errorf("manifest.json = %s, %v; want version 0.1.0", files["manifest.json"].content, err)
 		}
+
+		skill := readZip(t, filepath.Join(opts.out, "hirerelay-skill.zip"))
+		if len(skill["hirerelay/SKILL.md"].content) == 0 {
+			t.Errorf("the ZIP of the skill has no hirerelay/SKILL.md: %v", skill)
+		}
+	})
+
+	t.Run("writes only the ZIP of the skill for Linux", func(t *testing.T) {
+		t.Parallel()
+
+		opts := testOptions(t, "linux_amd64_v1", "hirerelay", "linux binary")
+
+		var stdout bytes.Buffer
+		if err := run(&stdout, opts); err != nil {
+			t.Fatalf("run: %v", err)
+		}
+
+		entries, err := os.ReadDir(opts.out)
+		if err != nil || len(entries) != 1 || entries[0].Name() != "hirerelay-skill.zip" {
+			t.Fatalf("out = %v, %v; want only hirerelay-skill.zip", entries, err)
+		}
+
+		if !strings.Contains(stdout.String(), "no bundle for linux_amd64_v1") {
+			t.Errorf("output = %q, want the reason for no bundle", stdout.String())
+		}
 	})
 
 	t.Run("refuses a version that is not semantic", func(t *testing.T) {
 		t.Parallel()
 
-		err := run(io.Discard, "v0.1", t.TempDir(), t.TempDir(), writeTempFile(t, "LICENSE", "license text"))
-		if err == nil || !strings.Contains(err.Error(), "0.1.0") {
+		opts := testOptions(t, "darwin_arm64_v8.0", "hirerelay", "mac binary")
+		opts.version = "v0.1"
+
+		if err := run(io.Discard, opts); err == nil || !strings.Contains(err.Error(), "0.1.0") {
 			t.Fatalf("err = %v, want an error with an example version", err)
 		}
 	})
 
-	t.Run("refuses a target that Claude Desktop does not run on", func(t *testing.T) {
+	t.Run("refuses a target without an architecture", func(t *testing.T) {
 		t.Parallel()
 
-		binaries := t.TempDir()
-		writeBinary(t, binaries, "linux-amd64", "hirerelay", "linux binary")
+		opts := testOptions(t, "darwin", "hirerelay", "mac binary")
 
-		err := run(io.Discard, "0.1.0", binaries, t.TempDir(), writeTempFile(t, "LICENSE", "license text"))
-		if !errors.Is(err, errUnsupportedTarget) {
-			t.Fatalf("err = %v, want errUnsupportedTarget", err)
-		}
-	})
-
-	t.Run("refuses a folder without binaries", func(t *testing.T) {
-		t.Parallel()
-
-		err := run(io.Discard, "0.1.0", t.TempDir(), t.TempDir(), writeTempFile(t, "LICENSE", "license text"))
-		if !errors.Is(err, errNoBinaries) {
-			t.Fatalf("err = %v, want errNoBinaries", err)
+		if err := run(io.Discard, opts); !errors.Is(err, errBadTarget) {
+			t.Fatalf("err = %v, want errBadTarget", err)
 		}
 	})
 }
 
-type bundleFile struct {
+func testOptions(t *testing.T, target, binaryName, binary string) options {
+	t.Helper()
+
+	return options{
+		version: "0.1.0",
+		target:  target,
+		binary:  writeTempFile(t, binaryName, binary),
+		license: writeTempFile(t, "LICENSE", "license text"),
+		out:     filepath.Join(t.TempDir(), "mcpb"),
+	}
+}
+
+type zipFile struct {
 	content []byte
 	mode    os.FileMode
 }
 
-func readBundle(t *testing.T, path string) map[string]bundleFile {
+func readZip(t *testing.T, path string) map[string]zipFile {
 	t.Helper()
 
 	archive, err := zip.OpenReader(path)
@@ -160,7 +182,7 @@ func readBundle(t *testing.T, path string) map[string]bundleFile {
 	}
 	defer func() { _ = archive.Close() }()
 
-	files := make(map[string]bundleFile)
+	files := make(map[string]zipFile)
 
 	for _, file := range archive.File {
 		reader, err := file.Open()
@@ -175,23 +197,10 @@ func readBundle(t *testing.T, path string) map[string]bundleFile {
 			t.Fatalf("read %s: %v", file.Name, err)
 		}
 
-		files[file.Name] = bundleFile{content: content, mode: file.Mode()}
+		files[file.Name] = zipFile{content: content, mode: file.Mode()}
 	}
 
 	return files
-}
-
-func writeBinary(t *testing.T, binaries, target, name, content string) {
-	t.Helper()
-
-	folder := filepath.Join(binaries, target)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		t.Fatalf("make %s: %v", folder, err)
-	}
-
-	if err := os.WriteFile(filepath.Join(folder, name), []byte(content), 0o755); err != nil {
-		t.Fatalf("write the binary: %v", err)
-	}
 }
 
 func writeTempFile(t *testing.T, name, content string) string {

@@ -64,14 +64,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27.x"
-      - name: cross-compile
-        env:
-          CGO_ENABLED: "0"
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean
+      - name: check the bundles
         run: |
-          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
-            echo "building $target"
-            GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/hirerelay
-          done
+          ls -l dist/mcpb
+          test "$(ls dist/mcpb/*.mcpb | wc -l)" -eq 4
+          test -s dist/mcpb/hirerelay-skill.zip
