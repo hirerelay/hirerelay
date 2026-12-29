@@ -1,0 +1,2 @@
+cloud.google.com/go/compute/metadata v0.3.0/go.mod h1:zFmK7XCadkQkj6TtorcaGlCW1hT1fIilQDwofLpJ20k=
+github.com/hirerelay/hirerelay/sources v0.1.0/go.mod h1:7zdXnoDbHt1vmSvTCYIGnhaAOql0Xjil/HNJb5ckWqg=
