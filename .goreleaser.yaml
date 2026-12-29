@@ -1,0 +1,51 @@
+version: 2
+
+project_name: hirerelay
+
+git:
+  ignore_tags:
+    - "sources/*"
+
+builds:
+  - id: hirerelay
+    main: ./cmd/hirerelay
+    binary: hirerelay
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/hirerelay/hirerelay/internal/version.Version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: go run ./build/mcpb -version {{ .Version }} -target {{ .Target }} -binary {{ .Path }} -out dist/mcpb
+          env:
+            - GOOS={{ .Runtime.Goos }}
+            - GOARCH={{ .Runtime.Goarch }}
+          output: true
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}-{{ .Version }}-{{ .Os }}-{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  extra_files:
+    - glob: dist/mcpb/*
+
+release:
+  prerelease: auto
+  extra_files:
+    - glob: dist/mcpb/*
+
+changelog:
+  use: github-native

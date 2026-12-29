@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Command mcpb packs the hirerelay binaries into MCP bundles (.mcpb), which Claude Desktop installs with a double
-// click, and writes the ZIP of the skill to upload. make mcpb builds the binaries and then runs it. It is a release
+// Command mcpb packs one hirerelay binary into an MCP bundle (.mcpb), which Claude Desktop installs with a double
+// click, and writes the ZIP of the skill to upload. GoReleaser runs it after it builds each target. It is a release
 // tool: the product does not contain it.
 package main
 
@@ -21,86 +21,108 @@ import (
 )
 
 var (
-	errNoBinaries        = errors.New("no binaries")
-	errUnsupportedTarget = errors.New("not a target of Claude Desktop")
-	semverPattern        = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$`)
+	errBadTarget  = errors.New("not a GoReleaser target such as darwin_arm64_v8.0")
+	semverPattern = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$`)
 )
 
+type options struct {
+	version string
+	target  string
+	binary  string
+	license string
+	out     string
+}
+
 func main() {
-	version := flag.String("version", "", "the version of the release, such as 0.1.0")
-	binaries := flag.String("bin", "dist/bin", "the folder with a <goos>-<goarch> folder for each binary")
-	out := flag.String("out", "dist", "the folder for the bundles and the ZIP of the skill")
-	license := flag.String("license", "LICENSE", "the license file to put in each bundle")
+	var opts options
+
+	flag.StringVar(&opts.version, "version", "", "the version of the release, such as 0.1.0")
+	flag.StringVar(&opts.target, "target", "", "the GoReleaser target of the binary, such as darwin_arm64_v8.0")
+	flag.StringVar(&opts.binary, "binary", "", "the path of the binary")
+	flag.StringVar(&opts.license, "license", "LICENSE", "the license file to put in the bundle")
+	flag.StringVar(&opts.out, "out", "dist/mcpb", "the folder for the bundle and the ZIP of the skill")
 	flag.Parse()
 
-	if err := run(os.Stdout, *version, *binaries, *out, *license); err != nil {
+	if err := run(os.Stdout, opts); err != nil {
 		fmt.Fprintln(os.Stderr, "mcpb:", err)
 		os.Exit(1)
 	}
 }
 
-// run writes one bundle for each binary in binaries and the ZIP of the skill to out, and prints the path of each file
-// that it writes.
-func run(stdout io.Writer, version, binaries, out, licensePath string) error {
-	if !semverPattern.MatchString(version) {
-		return fmt.Errorf("version %q is not a semantic version such as 0.1.0", version)
+// run writes the ZIP of the skill and, for a target of Claude Desktop, the bundle of the binary to opts.out. It prints
+// the path of each file that it writes.
+func run(stdout io.Writer, opts options) error {
+	if !semverPattern.MatchString(opts.version) {
+		return fmt.Errorf("version %q is not a semantic version such as 0.1.0", opts.version)
 	}
 
-	license, err := os.ReadFile(licensePath)
+	target, err := parseTarget(opts.target)
+	if err != nil {
+		return err
+	}
+
+	if err := writeSkillArchive(stdout, opts.out); err != nil {
+		return err
+	}
+
+	if !target.runsClaudeDesktop() {
+		_, err := fmt.Fprintf(stdout, "no bundle for %s: Claude Desktop does not run on %s\n", opts.target, target.goos)
+
+		return err
+	}
+
+	license, err := os.ReadFile(opts.license)
 	if err != nil {
 		return fmt.Errorf("read the license: %w", err)
 	}
 
-	entries, err := os.ReadDir(binaries)
+	binary, err := os.ReadFile(opts.binary)
 	if err != nil {
-		return fmt.Errorf("read the binaries: %w", err)
+		return fmt.Errorf("read the binary: %w", err)
 	}
 
 	registry := tools.New(nil, nil, nil, nil, nil, nil, nil)
-	written := 0
+	path := filepath.Join(opts.out, fmt.Sprintf("hirerelay-%s-%s-%s.mcpb", opts.version, target.goos, target.goarch))
 
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-
-		target, err := parseTarget(entry.Name())
-		if err != nil {
-			return err
-		}
-
-		binary, err := os.ReadFile(filepath.Join(binaries, entry.Name(), target.binaryName()))
-		if err != nil {
-			return fmt.Errorf("read the binary for %s: %w", entry.Name(), err)
-		}
-
-		path := filepath.Join(out, fmt.Sprintf("hirerelay-%s-%s.mcpb", version, entry.Name()))
-		if err := writeBundle(path, manifestFor(version, target, registry), target, binary, license); err != nil {
-			return err
-		}
-
-		if _, err := fmt.Fprintln(stdout, path); err != nil {
-			return err
-		}
-
-		written++
+	if err := writeBundle(path, manifestFor(opts.version, target, registry), target, binary, license); err != nil {
+		return err
 	}
 
-	if written == 0 {
-		return fmt.Errorf("%w in %s; build them with make mcpb", errNoBinaries, binaries)
-	}
+	_, err = fmt.Fprintln(stdout, path)
 
-	return writeSkillArchive(stdout, out)
+	return err
 }
 
+// writeSkillArchive writes the ZIP of the skill to a temporary file and renames it. The build hooks of all targets
+// write the same bytes and can run at the same time, and the rename replaces the file in one step.
 func writeSkillArchive(stdout io.Writer, out string) error {
 	archive, err := harness.SkillArchive(harness.Skill{Name: guidance.SkillName, Content: []byte(guidance.Skill())})
 	if err != nil {
 		return err
 	}
 
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return fmt.Errorf("make %s: %w", out, err)
+	}
+
+	file, err := os.CreateTemp(out, ".skill-*.zip")
+	if err != nil {
+		return fmt.Errorf("write the ZIP of the skill: %w", err)
+	}
+
+	_, err = file.Write(archive)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+
 	path := filepath.Join(out, guidance.SkillName+"-skill.zip")
-	if err := os.WriteFile(path, archive, 0o644); err != nil {
+	if err == nil {
+		err = os.Rename(file.Name(), path)
+	}
+
+	if err != nil {
+		_ = os.Remove(file.Name())
+
 		return fmt.Errorf("write the ZIP of the skill: %w", err)
 	}
 
@@ -109,19 +131,24 @@ func writeSkillArchive(stdout io.Writer, out string) error {
 	return err
 }
 
-// target is a platform that Go builds for, such as darwin-arm64.
+// target is a platform that Go builds for, such as darwin and arm64.
 type target struct {
 	goos   string
 	goarch string
 }
 
+// parseTarget reads a GoReleaser target: the OS, the architecture and, for some architectures, a variant.
 func parseTarget(name string) (target, error) {
-	goos, goarch, _ := strings.Cut(name, "-")
-	if (goos != "darwin" && goos != "windows") || goarch == "" {
-		return target{}, fmt.Errorf("%w: %q; use darwin-<arch> or windows-<arch>", errUnsupportedTarget, name)
+	parts := strings.Split(name, "_")
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return target{}, fmt.Errorf("%w: %q", errBadTarget, name)
 	}
 
-	return target{goos: goos, goarch: goarch}, nil
+	return target{goos: parts[0], goarch: parts[1]}, nil
+}
+
+func (t target) runsClaudeDesktop() bool {
+	return t.goos == "darwin" || t.goos == "windows"
 }
 
 func (t target) binaryName() string {
