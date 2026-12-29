@@ -81,7 +81,7 @@ func run(stdout io.Writer, opts options) error {
 		return fmt.Errorf("read the binary: %w", err)
 	}
 
-	registry := tools.New(nil, nil, nil, nil, nil, nil, nil, nil)
+	registry := tools.New(nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	path := filepath.Join(opts.out, fmt.Sprintf("hirerelay-%s-%s-%s.mcpb", opts.version, target.goos, target.goarch))
 
 	if err := writeBundle(path, manifestFor(opts.version, target, registry), target, binary, license); err != nil {

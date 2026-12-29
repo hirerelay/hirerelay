@@ -14,12 +14,26 @@ type aggregatorService interface {
 	MarkFetched(ctx context.Context, aggregator domain.Aggregator) error
 }
 
+type applicationService interface {
+	Save(ctx context.Context, application domain.Application) (domain.Application, error)
+	MarkSent(ctx context.Context, id int64) (domain.Application, error)
+	ForJob(ctx context.Context, jobID int64) ([]domain.Application, error)
+	Matching(ctx context.Context, filter domain.ApplicationFilter) ([]domain.Application, error)
+}
+
 type jobService interface {
 	Add(ctx context.Context, fetched domain.FetchedJob) (services.AddedJob, error)
+	ByIDs(ctx context.Context, ids []int64) (map[int64]domain.Job, error)
+	Details(ctx context.Context, id int64) (services.JobDetails, error)
+	Update(ctx context.Context, id int64, update domain.JobUpdate) (services.JobDetails, error)
 	Matching(ctx context.Context, filter domain.JobFilter) (services.JobPage, error)
 	SaveFound(ctx context.Context, fetched []domain.FetchedJob) (int, error)
 	SearchSummaries(ctx context.Context, searches []domain.SavedSearch) ([]domain.SearchSummary, error)
 	SyncCareerPage(ctx context.Context, careerPageID int64, fetched []domain.FetchedJob) (domain.CareerPageSync, error)
+}
+
+type profileService interface {
+	Current(ctx context.Context) (domain.ProfileVersion, error)
 }
 
 type savedSearchService interface {

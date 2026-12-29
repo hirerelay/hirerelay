@@ -409,6 +409,24 @@ func TestJobRepository_ByID(t *testing.T) {
 	}
 }
 
+func TestJobRepository_ByIDs(t *testing.T) {
+	t.Parallel()
+
+	repository := newRepository(t)
+	first := upsert(t, repository, posting("1", "Backend engineer"))
+	second := upsert(t, repository, posting("2", "Designer"))
+	upsert(t, repository, posting("3", "Manager"))
+
+	jobs, err := repository.ByIDs(t.Context(), []int64{first, second, 99})
+	if err != nil {
+		t.Fatalf("ByIDs: %v", err)
+	}
+
+	if len(jobs) != 2 || jobs[first].Title != "Backend engineer" || jobs[second].Title != "Designer" {
+		t.Fatalf("ByIDs = %+v, want the two jobs that exist", jobs)
+	}
+}
+
 func TestJobRepository_Update(t *testing.T) {
 	t.Parallel()
 

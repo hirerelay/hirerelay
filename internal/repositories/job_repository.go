@@ -354,6 +354,44 @@ func (r *JobRepository) ByID(ctx context.Context, id int64) (domain.Job, error) 
 	return job, nil
 }
 
+// ByIDs returns the jobs with the IDs. An ID that no job has is not in the map.
+func (r *JobRepository) ByIDs(ctx context.Context, ids []int64) (map[int64]domain.Job, error) {
+	const query = `SELECT ` + jobColumns + ` FROM jobs WHERE jobs.id IN (SELECT value FROM json_each(?))`
+
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+
+	jobs := make(map[int64]domain.Job, len(ids))
+
+	read := func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query, string(list))
+		if err != nil {
+			return err
+		}
+
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			job, err := scanJob(rows)
+			if err != nil {
+				return err
+			}
+
+			jobs[job.ID] = job
+		}
+
+		return rows.Err()
+	}
+
+	if err := r.database.Read(ctx, read); err != nil {
+		return nil, fmt.Errorf("read %d jobs: %w", len(ids), err)
+	}
+
+	return jobs, nil
+}
+
 // Notes returns the notes of a job, oldest first.
 func (r *JobRepository) Notes(ctx context.Context, jobID int64) ([]domain.Note, error) {
 	const query = `

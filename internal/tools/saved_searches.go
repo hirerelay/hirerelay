@@ -119,7 +119,7 @@ func saveSearchTool(savedSearchService SavedSearchService) Tool {
 	properties["seniority"].Description = "phrases; the title contains one of them, such as senior or lead"
 	properties["relocation"].Description = "true: the posting tells about relocation or visa sponsorship"
 	properties["posted_within_days"].Description = "the job was posted in this number of days; 0 sets no limit"
-	properties["match"].Enum = keywordMatchEnum()
+	properties["match"].Enum = enumOf(domain.KeywordMatches())
 	properties["workplaces"].Items.Enum = searchWorkplaceEnum()
 
 	return tool
@@ -172,17 +172,6 @@ func savedSearchOf(search domain.SavedSearch) savedSearch {
 		Relocation:       criteria.Relocation,
 		PostedWithinDays: criteria.PostedWithinDays,
 	}
-}
-
-func keywordMatchEnum() []any {
-	matches := domain.KeywordMatches()
-
-	enum := make([]any, len(matches))
-	for i, match := range matches {
-		enum[i] = string(match)
-	}
-
-	return enum
 }
 
 func searchWorkplaceEnum() []any {

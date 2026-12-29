@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
-	"github.com/hirerelay/hirerelay/internal/services"
+	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
 var ErrNoJobID = errors.New("give the job ID: hirerelay job <id>")
@@ -19,11 +19,12 @@ const noteIndent = "                    "
 // JobCommand shows one job. If the update is not empty, JobCommand applies it first.
 type JobCommand struct {
 	jobService JobService
+	jobUseCase JobUseCase
 	out        io.Writer
 }
 
-func NewJobCommand(jobService JobService, out io.Writer) *JobCommand {
-	return &JobCommand{jobService: jobService, out: out}
+func NewJobCommand(jobService JobService, jobUseCase JobUseCase, out io.Writer) *JobCommand {
+	return &JobCommand{jobService: jobService, jobUseCase: jobUseCase, out: out}
 }
 
 func (c *JobCommand) Run(ctx context.Context, id int64, update domain.JobUpdate) error {
@@ -31,17 +32,13 @@ func (c *JobCommand) Run(ctx context.Context, id int64, update domain.JobUpdate)
 		return ErrNoJobID
 	}
 
-	var (
-		details services.JobDetails
-		err     error
-	)
-
-	if update.IsEmpty() {
-		details, err = c.jobService.Details(ctx, id)
-	} else {
-		details, err = c.jobService.Update(ctx, id, update)
+	if !update.IsEmpty() {
+		if _, err := c.jobService.Update(ctx, id, update); err != nil {
+			return err
+		}
 	}
 
+	details, err := c.jobUseCase.Details(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -52,7 +49,7 @@ func (c *JobCommand) Run(ctx context.Context, id int64, update domain.JobUpdate)
 	return p.err
 }
 
-func printDetails(p *printer, details services.JobDetails) {
+func printDetails(p *printer, details usecases.JobDetails) {
 	job := details.Job
 
 	p.printf("#%d %s\n", job.ID, singleLine(job.Title))
@@ -94,6 +91,14 @@ func printDetails(p *printer, details services.JobDetails) {
 
 		for _, change := range details.History {
 			p.printf("  %s  %s → %s\n", formatTime(change.ChangedAt), change.From, change.To)
+		}
+	}
+
+	if len(details.Applications) > 0 {
+		p.printf("\nApplications:\n")
+
+		for _, application := range details.Applications {
+			p.printf("  #%d  %s\n", application.ID, applicationLineOf(application))
 		}
 	}
 

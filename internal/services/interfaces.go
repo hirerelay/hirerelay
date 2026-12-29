@@ -18,6 +18,7 @@ type jobRepository interface {
 	SyncCareerPage(ctx context.Context, careerPageID int64, fetched []domain.FetchedJob) (domain.CareerPageSync, error)
 	UpsertAll(ctx context.Context, fetched []domain.FetchedJob) (int, error)
 	ByID(ctx context.Context, id int64) (domain.Job, error)
+	ByIDs(ctx context.Context, ids []int64) (map[int64]domain.Job, error)
 	Notes(ctx context.Context, jobID int64) ([]domain.Note, error)
 	StatusChanges(ctx context.Context, jobID int64) ([]domain.StatusChange, error)
 	Update(ctx context.Context, id int64, update domain.JobUpdate) error
@@ -41,6 +42,15 @@ type savedSearchRepository interface {
 type profileRepository interface {
 	Save(ctx context.Context, profile domain.Profile) (domain.ProfileVersion, bool, error)
 	Latest(ctx context.Context) (domain.ProfileVersion, error)
+}
+
+type applicationRepository interface {
+	Add(ctx context.Context, application domain.Application) (domain.Application, error)
+	UpdateDraft(ctx context.Context, application domain.Application) (domain.Application, error)
+	MarkSent(ctx context.Context, id int64) (domain.Application, error)
+	ByID(ctx context.Context, id int64) (domain.Application, error)
+	ForJob(ctx context.Context, jobID int64) ([]domain.Application, error)
+	Matching(ctx context.Context, filter domain.ApplicationFilter) ([]domain.Application, error)
 }
 
 type aggregatorRepository interface {

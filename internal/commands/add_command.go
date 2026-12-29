@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/internal/usecases"
 )
 
 // readFromInput is the value of --description that reads the text from stdin.
@@ -60,7 +61,7 @@ func (c *AddCommand) Run(ctx context.Context, manual domain.ManualJob) error {
 		p.printf("Job #%d is in the list already and did not change.\n\n", added.Job.ID)
 	}
 
-	printDetails(p, added.JobDetails)
+	printDetails(p, usecases.JobDetails{JobDetails: added.JobDetails})
 
 	return p.err
 }

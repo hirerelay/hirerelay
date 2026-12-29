@@ -62,16 +62,19 @@ type ResourceProvider struct {
 	aggregatorRepository  *repositories.AggregatorRepository
 	savedSearchRepository *repositories.SavedSearchRepository
 	profileRepository     *repositories.ProfileRepository
+	applicationRepository *repositories.ApplicationRepository
 	sourceService         *services.SourceService
 	jobService            *services.JobService
 	watchlistService      *services.WatchlistService
 	aggregatorService     *services.AggregatorService
 	savedSearchService    *services.SavedSearchService
 	profileService        *services.ProfileService
+	applicationService    *services.ApplicationService
 	jobUseCase            *usecases.JobUseCase
 	watchlistUseCase      *usecases.WatchlistUseCase
 	savedSearchUseCase    *usecases.SavedSearchUseCase
 	searchUseCase         *usecases.SearchUseCase
+	applicationUseCase    *usecases.ApplicationUseCase
 	mcpServer             *mcpsdk.Server
 
 	initCommand          *commands.InitCommand
@@ -88,6 +91,7 @@ type ResourceProvider struct {
 	saveSearchCommand    *commands.SaveSearchCommand
 	removeSearchCommand  *commands.RemoveSearchCommand
 	profileCommand       *commands.ProfileCommand
+	applicationsCommand  *commands.ApplicationsCommand
 }
 
 func NewResourceProvider(cfg config.Config, stdin io.Reader, stdout, stderr io.Writer) *ResourceProvider {
@@ -302,12 +306,38 @@ func (rp *ResourceProvider) ProfileService() *services.ProfileService {
 	return rp.profileService
 }
 
+func (rp *ResourceProvider) ApplicationRepository() *repositories.ApplicationRepository {
+	if rp.applicationRepository == nil {
+		rp.applicationRepository = repositories.NewApplicationRepository(rp.database)
+	}
+
+	return rp.applicationRepository
+}
+
+func (rp *ResourceProvider) ApplicationService() *services.ApplicationService {
+	if rp.applicationService == nil {
+		rp.applicationService = services.NewApplicationService(rp.ApplicationRepository())
+	}
+
+	return rp.applicationService
+}
+
 func (rp *ResourceProvider) JobUseCase() *usecases.JobUseCase {
 	if rp.jobUseCase == nil {
-		rp.jobUseCase = usecases.NewJobUseCase(rp.JobService(), rp.SavedSearchService(), rp.SourceService())
+		rp.jobUseCase = usecases.NewJobUseCase(
+			rp.JobService(), rp.ApplicationService(), rp.SavedSearchService(), rp.SourceService())
 	}
 
 	return rp.jobUseCase
+}
+
+func (rp *ResourceProvider) ApplicationUseCase() *usecases.ApplicationUseCase {
+	if rp.applicationUseCase == nil {
+		rp.applicationUseCase = usecases.NewApplicationUseCase(
+			rp.ApplicationService(), rp.JobService(), rp.ProfileService())
+	}
+
+	return rp.applicationUseCase
 }
 
 func (rp *ResourceProvider) WatchlistUseCase() *usecases.WatchlistUseCase {
@@ -353,6 +383,7 @@ func (rp *ResourceProvider) MCPServer() *mcpsdk.Server {
 			rp.SavedSearchService(),
 			rp.SavedSearchUseCase(),
 			rp.ProfileService(),
+			rp.ApplicationUseCase(),
 		)
 		rp.mcpServer = mcp.NewServer(rp.logger, version.String(), registry)
 	}
@@ -387,7 +418,7 @@ func (rp *ResourceProvider) JobsCommand() *commands.JobsCommand {
 
 func (rp *ResourceProvider) JobCommand() *commands.JobCommand {
 	if rp.jobCommand == nil {
-		rp.jobCommand = commands.NewJobCommand(rp.JobService(), rp.stdout)
+		rp.jobCommand = commands.NewJobCommand(rp.JobService(), rp.JobUseCase(), rp.stdout)
 	}
 
 	return rp.jobCommand
@@ -494,4 +525,12 @@ func (rp *ResourceProvider) Close() error {
 	}
 
 	return rp.database.Close()
+}
+
+func (rp *ResourceProvider) ApplicationsCommand() *commands.ApplicationsCommand {
+	if rp.applicationsCommand == nil {
+		rp.applicationsCommand = commands.NewApplicationsCommand(rp.ApplicationUseCase(), rp.stdout)
+	}
+
+	return rp.applicationsCommand
 }

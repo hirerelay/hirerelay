@@ -27,7 +27,14 @@ type Argument struct {
 type TextFunc func(arguments map[string]string) string
 
 func Prompts() []Prompt {
-	return []Prompt{startPrompt(), updateProfilePrompt(), dailySearchPrompt(), reviewJobsPrompt(), addCompanyPrompt()}
+	return []Prompt{
+		startPrompt(),
+		updateProfilePrompt(),
+		dailySearchPrompt(),
+		reviewJobsPrompt(),
+		applyPrompt(),
+		addCompanyPrompt(),
+	}
 }
 
 func startPrompt() Prompt {
@@ -112,6 +119,43 @@ func reviewJobsPrompt() Prompt {
 			Description: "The name of a saved search. Without it, go through all new jobs.",
 		}},
 		Text: reviewJobs,
+	}
+}
+
+func applyPrompt() Prompt {
+	const steps = "2. Call get_job and get_profile. If I have no profile, ask me for my CV first. If the job has a " +
+		"draft application, continue with it.\n" +
+		"3. Tell me which requirements of the job I meet, which I do not meet, and each deal-breaker. Ask me how I " +
+		"apply: by email, on the career page, on LinkedIn or in another way, and to whom.\n" +
+		"4. Write a CV for the job in Markdown with only the facts of my profile, the facts that matter for the job " +
+		"first. Write a short cover letter, or the text of the email if I apply by email.\n" +
+		"5. Show me the texts, change them as I ask, and save them with save_application.\n" +
+		"6. If you can make a PDF or a DOCX of the CV, or an email draft with the letter and the CV, offer it. Do " +
+		"not send anything.\n" +
+		"7. When I tell you that I sent the application, call mark_application_sent."
+
+	apply := func(arguments map[string]string) string {
+		job := strings.TrimSpace(arguments["job"])
+		if job != "" {
+			findJob := fmt.Sprintf("Help me apply for the job %q.\n\n"+
+				"1. If it is not a job ID, find the job with list_jobs and the words of %q as query.\n", job, job)
+
+			return findJob + steps
+		}
+
+		return "Help me apply for a job.\n\n" +
+			"1. Call list_jobs with the status shortlisted, and ask me which job I want to apply for.\n" + steps
+	}
+
+	return Prompt{
+		Name:        "apply",
+		Title:       "Apply for a job",
+		Description: "Write a CV and a cover letter for a job from your profile, and record the application.",
+		Arguments: []Argument{{
+			Name:        "job",
+			Description: "The job ID, or the title and the company of the job. Without it, choose from the shortlist.",
+		}},
+		Text: apply,
 	}
 }
 

@@ -149,6 +149,11 @@ func (s *JobService) Details(ctx context.Context, id int64) (JobDetails, error) 
 	return JobDetails{Job: job, Notes: notes, History: history}, nil
 }
 
+// ByIDs returns the jobs with the IDs. An ID that no job has is not in the map.
+func (s *JobService) ByIDs(ctx context.Context, ids []int64) (map[int64]domain.Job, error) {
+	return s.repository.ByIDs(ctx, ids)
+}
+
 // Update changes the status of a job, adds a note, or does both. It returns the job after the update.
 func (s *JobService) Update(ctx context.Context, id int64, update domain.JobUpdate) (JobDetails, error) {
 	update.Note = strings.TrimSpace(update.Note)
