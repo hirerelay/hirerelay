@@ -213,6 +213,14 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				},
 			},
 			{
+				Name:   "profile",
+				Usage:  "show your profile; the model of your AI app fills it in from your CV",
+				Before: openDatabase,
+				Action: func(ctx context.Context, _ *cli.Command) error {
+					return rp.ProfileCommand().Run(ctx)
+				},
+			},
+			{
 				Name:  "add",
 				Usage: "add a job by hand: a link to a posting, or its title and text",
 				Description: "If the URL is a job on Greenhouse, Lever or Ashby, hirerelay reads the posting " +

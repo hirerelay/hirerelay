@@ -41,6 +41,10 @@ type SavedSearchService interface {
 	Remove(ctx context.Context, name string) error
 }
 
+type ProfileService interface {
+	Current(ctx context.Context) (domain.ProfileVersion, error)
+}
+
 type JobUseCase interface {
 	Matching(ctx context.Context, filter domain.JobFilter, searchName string) (services.JobPage, error)
 	Add(ctx context.Context, manual domain.ManualJob) (services.AddedJob, error)

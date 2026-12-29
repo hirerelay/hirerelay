@@ -20,7 +20,7 @@ import (
 func TestManifestFor(t *testing.T) {
 	t.Parallel()
 
-	registry := tools.New(nil, nil, nil, nil, nil, nil, nil)
+	registry := tools.New(nil, nil, nil, nil, nil, nil, nil, nil)
 
 	t.Run("starts the binary of macOS from the folder of the bundle", func(t *testing.T) {
 		t.Parallel()

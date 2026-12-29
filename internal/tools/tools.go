@@ -45,6 +45,7 @@ func New(
 	searchUseCase SearchUseCase,
 	savedSearchService SavedSearchService,
 	savedSearchUseCase SavedSearchUseCase,
+	profileService ProfileService,
 ) []Tool {
 	return []Tool{
 		listJobsTool(jobUseCase),
@@ -58,6 +59,8 @@ func New(
 		listSearchesTool(savedSearchUseCase),
 		saveSearchTool(savedSearchService),
 		deleteSearchTool(savedSearchUseCase),
+		getProfileTool(profileService),
+		saveProfileTool(profileService),
 	}
 }
 

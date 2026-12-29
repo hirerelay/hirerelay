@@ -61,11 +61,13 @@ type ResourceProvider struct {
 	careerPageRepository  *repositories.CareerPageRepository
 	aggregatorRepository  *repositories.AggregatorRepository
 	savedSearchRepository *repositories.SavedSearchRepository
+	profileRepository     *repositories.ProfileRepository
 	sourceService         *services.SourceService
 	jobService            *services.JobService
 	watchlistService      *services.WatchlistService
 	aggregatorService     *services.AggregatorService
 	savedSearchService    *services.SavedSearchService
+	profileService        *services.ProfileService
 	jobUseCase            *usecases.JobUseCase
 	watchlistUseCase      *usecases.WatchlistUseCase
 	savedSearchUseCase    *usecases.SavedSearchUseCase
@@ -85,6 +87,7 @@ type ResourceProvider struct {
 	savedSearchesCommand *commands.SavedSearchesCommand
 	saveSearchCommand    *commands.SaveSearchCommand
 	removeSearchCommand  *commands.RemoveSearchCommand
+	profileCommand       *commands.ProfileCommand
 }
 
 func NewResourceProvider(cfg config.Config, stdin io.Reader, stdout, stderr io.Writer) *ResourceProvider {
@@ -283,6 +286,22 @@ func (rp *ResourceProvider) SavedSearchService() *services.SavedSearchService {
 	return rp.savedSearchService
 }
 
+func (rp *ResourceProvider) ProfileRepository() *repositories.ProfileRepository {
+	if rp.profileRepository == nil {
+		rp.profileRepository = repositories.NewProfileRepository(rp.database)
+	}
+
+	return rp.profileRepository
+}
+
+func (rp *ResourceProvider) ProfileService() *services.ProfileService {
+	if rp.profileService == nil {
+		rp.profileService = services.NewProfileService(rp.ProfileRepository())
+	}
+
+	return rp.profileService
+}
+
 func (rp *ResourceProvider) JobUseCase() *usecases.JobUseCase {
 	if rp.jobUseCase == nil {
 		rp.jobUseCase = usecases.NewJobUseCase(rp.JobService(), rp.SavedSearchService(), rp.SourceService())
@@ -333,6 +352,7 @@ func (rp *ResourceProvider) MCPServer() *mcpsdk.Server {
 			rp.SearchUseCase(),
 			rp.SavedSearchService(),
 			rp.SavedSearchUseCase(),
+			rp.ProfileService(),
 		)
 		rp.mcpServer = mcp.NewServer(rp.logger, version.String(), registry)
 	}
@@ -435,6 +455,14 @@ func (rp *ResourceProvider) RemoveSearchCommand() *commands.RemoveSearchCommand 
 	}
 
 	return rp.removeSearchCommand
+}
+
+func (rp *ResourceProvider) ProfileCommand() *commands.ProfileCommand {
+	if rp.profileCommand == nil {
+		rp.profileCommand = commands.NewProfileCommand(rp.ProfileService(), rp.stdout)
+	}
+
+	return rp.profileCommand
 }
 
 func (rp *ResourceProvider) ConnectCommand() *commands.ConnectCommand {
