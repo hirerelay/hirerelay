@@ -502,6 +502,78 @@ func TestDatabase_Write(t *testing.T) {
 	})
 }
 
+func TestReadValue_WriteValue(t *testing.T) {
+	t.Parallel()
+
+	countKeys := func(ctx context.Context, tx *sql.Tx) (int, error) {
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM app_meta WHERE key LIKE 'value%'`).Scan(&count)
+
+		return count, err
+	}
+
+	insertKey := func(key string) db.ValueTxFunc[int64] {
+		return func(ctx context.Context, tx *sql.Tx) (int64, error) {
+			var id int64
+			query := `INSERT INTO app_meta (key, value) VALUES (?, 'x') RETURNING rowid`
+			err := tx.QueryRowContext(ctx, query, key).Scan(&id)
+
+			return id, err
+		}
+	}
+
+	t.Run("WriteValue gives the value of the work after the commit and ReadValue sees it", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+
+		id, err := db.WriteValue(t.Context(), database, insertKey("value-1"))
+		if err != nil || id == 0 {
+			t.Fatalf("WriteValue = %d, %v; want the rowid of the new row", id, err)
+		}
+
+		count, err := db.ReadValue(t.Context(), database, countKeys)
+		if err != nil || count != 1 {
+			t.Fatalf("ReadValue = %d, %v; want 1", count, err)
+		}
+	})
+
+	t.Run("a failed write gives the zero value and rolls back", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+		errWork := errors.New("work failed")
+
+		failAfterInsert := func(ctx context.Context, tx *sql.Tx) (int64, error) {
+			id, err := insertKey("value-lost")(ctx, tx)
+			if err != nil {
+				return 0, err
+			}
+
+			return id, errWork
+		}
+
+		id, err := db.WriteValue(t.Context(), database, failAfterInsert)
+		if !errors.Is(err, errWork) || id != 0 {
+			t.Fatalf("WriteValue = %d, %v; want 0 and the error of the work", id, err)
+		}
+
+		if count := countRows(t, database, "value-lost"); count != 0 {
+			t.Fatalf("rows = %d, want 0", count)
+		}
+	})
+
+	t.Run("ReadValue cannot write", func(t *testing.T) {
+		t.Parallel()
+
+		database := open(t, dbPath(t))
+
+		if _, err := db.ReadValue(t.Context(), database, insertKey("value-read")); err == nil {
+			t.Fatal("ReadValue wrote a row")
+		}
+	})
+}
+
 func TestDatabase_Read(t *testing.T) {
 	t.Parallel()
 

@@ -111,6 +111,41 @@ func (d *Database) Write(ctx context.Context, write TxFunc) error {
 	return d.runInTransaction(ctx, d.writePool, write)
 }
 
+// ValueTxFunc does the work of one transaction as TxFunc does and gives a value.
+type ValueTxFunc[T any] func(ctx context.Context, tx *sql.Tx) (T, error)
+
+// ReadValue runs read as Database.Read does and gives the value of read. If the transaction fails, ReadValue gives the
+// zero value and the error.
+func ReadValue[T any](ctx context.Context, database *Database, read ValueTxFunc[T]) (T, error) {
+	return runForValue(ctx, database.Read, read)
+}
+
+// WriteValue runs write as Database.Write does and gives the value of write after the commit. If the transaction fails,
+// WriteValue gives the zero value and the error.
+func WriteValue[T any](ctx context.Context, database *Database, write ValueTxFunc[T]) (T, error) {
+	return runForValue(ctx, database.Write, write)
+}
+
+func runForValue[T any](
+	ctx context.Context, runInTransaction func(context.Context, TxFunc) error, work ValueTxFunc[T],
+) (T, error) {
+	var value T
+
+	keepValue := func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		value, err = work(ctx, tx)
+
+		return err
+	}
+
+	if err := runInTransaction(ctx, keepValue); err != nil {
+		var zero T
+		return zero, err
+	}
+
+	return value, nil
+}
+
 // runInTransaction waits for a connection no longer than connectionWait, so that a goroutine that waits for a
 // connection that it holds itself gets an error and does not hang. The rollback in defer also runs on a panic and does
 // nothing after a commit.
@@ -261,13 +296,15 @@ func (d *Database) Path() string {
 
 // SchemaVersion returns the number of migrations that the database has.
 func (d *Database) SchemaVersion(ctx context.Context) (int, error) {
-	var version int
+	readVersion := func(ctx context.Context, tx *sql.Tx) (int, error) {
+		var version int
+		err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
 
-	readVersion := func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+		return version, err
 	}
 
-	if err := d.Read(ctx, readVersion); err != nil {
+	version, err := ReadValue(ctx, d, readVersion)
+	if err != nil {
 		return 0, fmt.Errorf("read schema version: %w", err)
 	}
 
@@ -275,13 +312,15 @@ func (d *Database) SchemaVersion(ctx context.Context) (int, error) {
 }
 
 func (d *Database) JournalMode(ctx context.Context) (string, error) {
-	var mode string
+	readMode := func(ctx context.Context, tx *sql.Tx) (string, error) {
+		var mode string
+		err := tx.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode)
 
-	readMode := func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode)
+		return mode, err
 	}
 
-	if err := d.Read(ctx, readMode); err != nil {
+	mode, err := ReadValue(ctx, d, readMode)
+	if err != nil {
 		return "", fmt.Errorf("read journal mode: %w", err)
 	}
 

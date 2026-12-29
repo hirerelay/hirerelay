@@ -29,18 +29,12 @@ func (r *CareerPageRepository) Add(ctx context.Context, careerPage domain.Career
 		ON CONFLICT (source, slug) DO UPDATE SET company = excluded.company
 		RETURNING ` + careerPageColumns
 
-	var added domain.CareerPage
-
-	add := func(ctx context.Context, tx *sql.Tx) error {
-		var err error
-		added, err = scanCareerPage(
-			tx.QueryRowContext(ctx, query, careerPage.Source, careerPage.Slug, careerPage.Company),
-		)
-
-		return err
+	add := func(ctx context.Context, tx *sql.Tx) (domain.CareerPage, error) {
+		return scanCareerPage(tx.QueryRowContext(ctx, query, careerPage.Source, careerPage.Slug, careerPage.Company))
 	}
 
-	if err := r.database.Write(ctx, add); err != nil {
+	added, err := db.WriteValue(ctx, r.database, add)
+	if err != nil {
 		return domain.CareerPage{}, fmt.Errorf("add career page %s: %w", careerPage, err)
 	}
 
@@ -51,29 +45,12 @@ func (r *CareerPageRepository) Add(ctx context.Context, careerPage domain.Career
 func (r *CareerPageRepository) All(ctx context.Context) ([]domain.CareerPage, error) {
 	const query = `SELECT ` + careerPageColumns + ` FROM career_pages ORDER BY company COLLATE NOCASE, id`
 
-	careerPages := make([]domain.CareerPage, 0)
-
-	list := func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, query)
-		if err != nil {
-			return err
-		}
-
-		defer func() { _ = rows.Close() }()
-
-		for rows.Next() {
-			careerPage, err := scanCareerPage(rows)
-			if err != nil {
-				return err
-			}
-
-			careerPages = append(careerPages, careerPage)
-		}
-
-		return rows.Err()
+	list := func(ctx context.Context, tx *sql.Tx) ([]domain.CareerPage, error) {
+		return queryRows(ctx, tx, scanCareerPage, query)
 	}
 
-	if err := r.database.Read(ctx, list); err != nil {
+	careerPages, err := db.ReadValue(ctx, r.database, list)
+	if err != nil {
 		return nil, fmt.Errorf("read the watchlist: %w", err)
 	}
 
@@ -85,20 +62,8 @@ func (r *CareerPageRepository) All(ctx context.Context) ([]domain.CareerPage, er
 func (r *CareerPageRepository) DeleteByID(ctx context.Context, id int64) error {
 	const query = `DELETE FROM career_pages WHERE id = ?`
 
-	var removed int64
-
-	remove := func(ctx context.Context, tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, query, id)
-		if err != nil {
-			return err
-		}
-
-		removed, err = result.RowsAffected()
-
-		return err
-	}
-
-	if err := r.database.Write(ctx, remove); err != nil {
+	removed, err := db.WriteValue(ctx, r.database, execStatement(query, id))
+	if err != nil {
 		return fmt.Errorf("remove career page %d: %w", id, err)
 	}
 
@@ -117,7 +82,7 @@ func (r *CareerPageRepository) MarkFetched(ctx context.Context, id int64) error 
 		WHERE id = ?
 	`
 
-	if err := r.database.Write(ctx, execStatement(query, id)); err != nil {
+	if _, err := db.WriteValue(ctx, r.database, execStatement(query, id)); err != nil {
 		return fmt.Errorf("mark career page %d fetched: %w", id, err)
 	}
 
@@ -128,7 +93,7 @@ func (r *CareerPageRepository) MarkFetched(ctx context.Context, id int64) error 
 func (r *CareerPageRepository) MarkFailed(ctx context.Context, id int64, message string) error {
 	const query = `UPDATE career_pages SET fetch_error = ? WHERE id = ?`
 
-	if err := r.database.Write(ctx, execStatement(query, message, id)); err != nil {
+	if _, err := db.WriteValue(ctx, r.database, execStatement(query, message, id)); err != nil {
 		return fmt.Errorf("mark career page %d failed: %w", id, err)
 	}
 

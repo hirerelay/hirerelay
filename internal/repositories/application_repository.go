@@ -38,16 +38,12 @@ func (r *ApplicationRepository) Add(ctx context.Context, application domain.Appl
 		application.Letter,
 	}
 
-	var added domain.Application
-
-	insert := func(ctx context.Context, tx *sql.Tx) error {
-		var err error
-		added, err = scanApplication(tx.QueryRowContext(ctx, query, arguments...))
-
-		return err
+	insert := func(ctx context.Context, tx *sql.Tx) (domain.Application, error) {
+		return scanApplication(tx.QueryRowContext(ctx, query, arguments...))
 	}
 
-	if err := r.database.Write(ctx, insert); err != nil {
+	added, err := db.WriteValue(ctx, r.database, insert)
+	if err != nil {
 		return domain.Application{}, fmt.Errorf("add an application for job %d: %w", application.JobID, err)
 	}
 
@@ -75,16 +71,11 @@ func (r *ApplicationRepository) UpdateDraft(
 		application.ID,
 	}
 
-	var updated domain.Application
-
-	update := func(ctx context.Context, tx *sql.Tx) error {
-		var err error
-		updated, err = scanApplication(tx.QueryRowContext(ctx, query, arguments...))
-
-		return err
+	update := func(ctx context.Context, tx *sql.Tx) (domain.Application, error) {
+		return scanApplication(tx.QueryRowContext(ctx, query, arguments...))
 	}
 
-	err := r.database.Write(ctx, update)
+	updated, err := db.WriteValue(ctx, r.database, update)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Application{}, fmt.Errorf("draft application %d: %w", application.ID, ErrNotFound)
 	}
@@ -105,16 +96,11 @@ func (r *ApplicationRepository) MarkSent(ctx context.Context, id int64) (domain.
 		WHERE id = ?
 		RETURNING ` + applicationColumns
 
-	var sent domain.Application
-
-	update := func(ctx context.Context, tx *sql.Tx) error {
-		var err error
-		sent, err = scanApplication(tx.QueryRowContext(ctx, query, id))
-
-		return err
+	markSent := func(ctx context.Context, tx *sql.Tx) (domain.Application, error) {
+		return scanApplication(tx.QueryRowContext(ctx, query, id))
 	}
 
-	err := r.database.Write(ctx, update)
+	sent, err := db.WriteValue(ctx, r.database, markSent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Application{}, applicationNotFoundError(id)
 	}
@@ -130,16 +116,11 @@ func (r *ApplicationRepository) MarkSent(ctx context.Context, id int64) (domain.
 func (r *ApplicationRepository) ByID(ctx context.Context, id int64) (domain.Application, error) {
 	const query = `SELECT ` + applicationColumns + ` FROM applications WHERE id = ?`
 
-	var application domain.Application
-
-	read := func(ctx context.Context, tx *sql.Tx) error {
-		var err error
-		application, err = scanApplication(tx.QueryRowContext(ctx, query, id))
-
-		return err
+	read := func(ctx context.Context, tx *sql.Tx) (domain.Application, error) {
+		return scanApplication(tx.QueryRowContext(ctx, query, id))
 	}
 
-	err := r.database.Read(ctx, read)
+	application, err := db.ReadValue(ctx, r.database, read)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Application{}, applicationNotFoundError(id)
 	}
@@ -189,33 +170,11 @@ func (r *ApplicationRepository) Matching(
 func (r *ApplicationRepository) applications(
 	ctx context.Context, query string, arguments ...any,
 ) ([]domain.Application, error) {
-	applications := make([]domain.Application, 0)
-
-	read := func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, query, arguments...)
-		if err != nil {
-			return err
-		}
-
-		defer func() { _ = rows.Close() }()
-
-		for rows.Next() {
-			application, err := scanApplication(rows)
-			if err != nil {
-				return err
-			}
-
-			applications = append(applications, application)
-		}
-
-		return rows.Err()
+	read := func(ctx context.Context, tx *sql.Tx) ([]domain.Application, error) {
+		return queryRows(ctx, tx, scanApplication, query, arguments...)
 	}
 
-	if err := r.database.Read(ctx, read); err != nil {
-		return nil, err
-	}
-
-	return applications, nil
+	return db.ReadValue(ctx, r.database, read)
 }
 
 func applicationNotFoundError(id int64) error {

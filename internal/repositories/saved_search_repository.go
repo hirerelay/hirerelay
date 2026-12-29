@@ -75,56 +75,40 @@ func (r *SavedSearchRepository) Save(ctx context.Context, search domain.SavedSea
 		search.Criteria.PostedWithinDays,
 	)
 
-	var (
-		saved  domain.SavedSearch
-		exists bool
-	)
-
-	save := func(ctx context.Context, tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, existsQuery, search.Name).Scan(&exists); err != nil {
-			return err
-		}
-
-		var err error
-		saved, err = scanSavedSearch(tx.QueryRowContext(ctx, saveQuery, arguments...))
-
-		return err
+	type savedSearch struct {
+		search  domain.SavedSearch
+		created bool
 	}
 
-	if err := r.database.Write(ctx, save); err != nil {
+	save := func(ctx context.Context, tx *sql.Tx) (savedSearch, error) {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, existsQuery, search.Name).Scan(&exists); err != nil {
+			return savedSearch{}, err
+		}
+
+		saved, err := scanSavedSearch(tx.QueryRowContext(ctx, saveQuery, arguments...))
+
+		return savedSearch{search: saved, created: !exists}, err
+	}
+
+	saved, err := db.WriteValue(ctx, r.database, save)
+	if err != nil {
 		return domain.SavedSearch{}, false, fmt.Errorf("save search %q: %w", search.Name, err)
 	}
 
-	return saved, !exists, nil
+	return saved.search, saved.created, nil
 }
 
 // All returns the saved searches ordered by name.
 func (r *SavedSearchRepository) All(ctx context.Context) ([]domain.SavedSearch, error) {
 	const query = `SELECT ` + savedSearchColumns + ` FROM saved_searches ORDER BY name, id`
 
-	searches := make([]domain.SavedSearch, 0)
-
-	list := func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, query)
-		if err != nil {
-			return err
-		}
-
-		defer func() { _ = rows.Close() }()
-
-		for rows.Next() {
-			search, err := scanSavedSearch(rows)
-			if err != nil {
-				return err
-			}
-
-			searches = append(searches, search)
-		}
-
-		return rows.Err()
+	list := func(ctx context.Context, tx *sql.Tx) ([]domain.SavedSearch, error) {
+		return queryRows(ctx, tx, scanSavedSearch, query)
 	}
 
-	if err := r.database.Read(ctx, list); err != nil {
+	searches, err := db.ReadValue(ctx, r.database, list)
+	if err != nil {
 		return nil, fmt.Errorf("read the saved searches: %w", err)
 	}
 
@@ -136,16 +120,11 @@ func (r *SavedSearchRepository) All(ctx context.Context) ([]domain.SavedSearch, 
 func (r *SavedSearchRepository) ByName(ctx context.Context, name string) (domain.SavedSearch, error) {
 	const query = `SELECT ` + savedSearchColumns + ` FROM saved_searches WHERE name = ?`
 
-	var search domain.SavedSearch
-
-	read := func(ctx context.Context, tx *sql.Tx) error {
-		var err error
-		search, err = scanSavedSearch(tx.QueryRowContext(ctx, query, name))
-
-		return err
+	read := func(ctx context.Context, tx *sql.Tx) (domain.SavedSearch, error) {
+		return scanSavedSearch(tx.QueryRowContext(ctx, query, name))
 	}
 
-	err := r.database.Read(ctx, read)
+	search, err := db.ReadValue(ctx, r.database, read)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.SavedSearch{}, savedSearchNotFoundError(name)
 	}
@@ -161,20 +140,8 @@ func (r *SavedSearchRepository) ByName(ctx context.Context, name string) (domain
 func (r *SavedSearchRepository) DeleteByName(ctx context.Context, name string) error {
 	const query = `DELETE FROM saved_searches WHERE name = ?`
 
-	var removed int64
-
-	remove := func(ctx context.Context, tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, query, name)
-		if err != nil {
-			return err
-		}
-
-		removed, err = result.RowsAffected()
-
-		return err
-	}
-
-	if err := r.database.Write(ctx, remove); err != nil {
+	removed, err := db.WriteValue(ctx, r.database, execStatement(query, name))
+	if err != nil {
 		return fmt.Errorf("remove saved search %q: %w", name, err)
 	}
 

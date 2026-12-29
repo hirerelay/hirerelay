@@ -3,6 +3,7 @@
 package repositories
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,35 @@ const storedTimeLayout = "2006-01-02T15:04:05.000Z"
 
 type rowScanner interface {
 	Scan(dest ...any) error
+}
+
+// queryRows runs the query and reads each row with scan. No rows give an empty list, not nil.
+func queryRows[T any](
+	ctx context.Context, tx *sql.Tx, scan func(rowScanner) (T, error), query string, arguments ...any,
+) ([]T, error) {
+	rows, err := tx.QueryContext(ctx, query, arguments...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	list := make([]T, 0)
+
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		list = append(list, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return list, nil
 }
 
 // timeColumn reads a TEXT time in storedTimeLayout. NULL gives the zero time.
