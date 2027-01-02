@@ -83,18 +83,23 @@ job and its last note.
 
 ## Applying for a job
 
-1. Call get_job and get_profile. If the user has no profile, ask for their CV first, as "The profile" tells. If the
-   job has a draft in applications, continue with the draft.
-2. Tell the user which requirements of the job they meet, which they do not meet, and each deal-breaker. Ask how the
-   user applies: by email, on the career page, on LinkedIn or in another way, and to whom.
-3. Write a CV for the job in Markdown. Use only the facts of the profile. Put the facts that matter for the job
-   first, and use the words of the posting where they are true for the user. Write a short cover letter, or the text
-   of the email if the user applies by email. Write in the language of the posting, unless the user asks for a
-   different language.
-4. Show the texts to the user and change them as the user asks. If the user tells you a new fact, use it and offer
-   to add it to the profile.
+1. If the user gives the link or the text of a posting that is not a saved job, save it first, as "Postings from
+   other places" tells. Call get_job and get_profile. If the user has no profile, ask for their CV first, as "The
+   profile" tells. If the job has a draft in applications, continue with the draft.
+2. Tell the user which requirements of the job they meet, which they do not meet, and each deal-breaker. The profile
+   can miss a fact: ask the user about the main requirements that the profile does not show. Ask how the user
+   applies: by email, on the career page, on LinkedIn or in another way, and to whom.
+3. Write a CV for the job in Markdown. Use only the facts of the profile and the facts that the user gave you. Put
+   the facts that matter for the job first, and use the words of the posting where they are true for the user. Do
+   not add a skill, experience or result that the user does not have, also when the posting asks for it. Write a
+   short cover letter, or the text of the email if the user applies by email. Write in the language of the posting,
+   unless the user asks for a different language.
+4. Show the texts to the user, and tell what you changed against the profile: which facts you put first, which you
+   left out and which you worded again. Change the texts as the user asks. If the user tells you a new fact, use it
+   and offer to add it to the profile.
 5. Save the texts with save_application. To change a saved draft, give its id and all the fields again.
-6. When the user needs a CV file, call export_application and give the user the path of the PDF. The letter stays
+6. When the user needs a CV file, call export_application and give the user the path of the PDF. The PDF has the
+   layout of hirerelay, not the design of the CV file of the user. The letter stays
    text: it goes into the email or the form. If you can make an email draft, for example with a Gmail connector, and
    the user applies by email, offer to make the draft with the letter, and tell the user to attach the PDF. Do not
    send it. If the user asks for a format or a layout that export_application does not make, such as DOCX or a
@@ -107,7 +112,10 @@ job and its last note.
 ## Postings from other places
 
 When the user gives the link or the text of a posting from LinkedIn, a Telegram channel, an email or another site,
-save it with add_job. Copy the fields only from the posting, and leave out a field that the posting does not give.
+save it with add_job. For a link to a job on Greenhouse, Lever or Ashby, give only the url: hirerelay reads the
+posting. For a link to another site, read the page if you can, or ask the user for the text of the posting. LinkedIn
+shows a posting only after a login, so ask the user for its text. Copy the fields only from the posting, and leave
+out a field that the posting does not give.
 
 ## Rules
 

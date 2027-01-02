@@ -125,20 +125,29 @@ func reviewJobsPrompt() Prompt {
 func applyPrompt() Prompt {
 	const steps = "2. Call get_job and get_profile. If I have no profile, ask me for my CV first. If the job has a " +
 		"draft application, continue with it.\n" +
-		"3. Tell me which requirements of the job I meet, which I do not meet, and each deal-breaker. Ask me how I " +
-		"apply: by email, on the career page, on LinkedIn or in another way, and to whom.\n" +
-		"4. Write a CV for the job in Markdown with only the facts of my profile, the facts that matter for the job " +
-		"first. Write a short cover letter, or the text of the email if I apply by email.\n" +
-		"5. Show me the texts, change them as I ask, and save them with save_application.\n" +
-		"6. When I need a CV file, call export_application and give me the path of the PDF. If you can make an " +
+		"3. Tell me which requirements of the job I meet, which I do not meet, and each deal-breaker. My profile can " +
+		"miss a fact: ask me about the main requirements that it does not show. Ask me how I apply: by email, on the " +
+		"career page, on LinkedIn or in another way, and to whom.\n" +
+		"4. Write a CV for the job in Markdown with only the facts of my profile and the facts that I gave you: the " +
+		"facts that matter for the job first, in the words of the posting where they are true for me. Do not add a " +
+		"skill, experience or result that I do not have. Write a short cover letter, or the text of the email if I " +
+		"apply by email. Write in the language of the posting, unless I ask for a different language.\n" +
+		"5. Show me the texts, and tell me what you changed against my profile: which facts you put first, which you " +
+		"left out and which you worded again. Change the texts as I ask. If I tell you a new fact, use it and offer " +
+		"to add it to my profile.\n" +
+		"6. Save the texts with save_application.\n" +
+		"7. When I need a CV file, call export_application and give me the path of the PDF. If you can make an " +
 		"email draft with the letter, offer it, and I attach the PDF. Do not send anything.\n" +
-		"7. When I tell you that I sent the application, call mark_application_sent."
+		"8. When I tell you that I sent the application, call mark_application_sent."
 
 	apply := func(arguments map[string]string) string {
 		job := strings.TrimSpace(arguments["job"])
 		if job != "" {
 			findJob := fmt.Sprintf("Help me apply for the job %q.\n\n"+
-				"1. If it is not a job ID, find the job with list_jobs and the words of %q as query.\n", job, job)
+				"1. If it is a link to a posting, save the posting with add_job: for a job on Greenhouse, Lever or "+
+				"Ashby, give only the url; for another site, read the page if you can, or ask me for the text of the "+
+				"posting. LinkedIn shows a posting only after a login, so ask me for its text. If it is not a job ID "+
+				"or a link, find the job with list_jobs and the words of %q as query.\n", job, job)
 
 			return findJob + steps
 		}
@@ -152,8 +161,9 @@ func applyPrompt() Prompt {
 		Title:       "Apply for a job",
 		Description: "Write a CV and a cover letter for a job from your profile, and record the application.",
 		Arguments: []Argument{{
-			Name:        "job",
-			Description: "The job ID, or the title and the company of the job. Without it, choose from the shortlist.",
+			Name: "job",
+			Description: "The job ID, the title and the company of the job, or a link to the posting. Without it, " +
+				"choose from the shortlist.",
 		}},
 		Text: apply,
 	}
