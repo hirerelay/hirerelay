@@ -104,6 +104,29 @@ func TestPrompts(t *testing.T) {
 		}
 	})
 
+	t.Run("apply saves the posting of a link before it writes the CV", func(t *testing.T) {
+		t.Parallel()
+
+		text := promptText(t, "apply", map[string]string{"job": "https://example.com/jobs/7"})
+		if !strings.Contains(text, `"https://example.com/jobs/7"`) || !strings.Contains(text, "add_job") {
+			t.Fatalf("text = %q, want the link and add_job", text)
+		}
+	})
+
+	t.Run("apply keeps the CV to the facts of the user and shows what changed", func(t *testing.T) {
+		t.Parallel()
+
+		wants := []string{"Do not add a skill, experience or result", "what you changed against my profile"}
+		for _, arguments := range []map[string]string{{"job": "42"}, nil} {
+			text := promptText(t, "apply", arguments)
+			for _, want := range wants {
+				if !strings.Contains(text, want) {
+					t.Errorf("text for %v = %q, want %q", arguments, text, want)
+				}
+			}
+		}
+	})
+
 	t.Run("add_company names the company", func(t *testing.T) {
 		t.Parallel()
 
