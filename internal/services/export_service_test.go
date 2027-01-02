@@ -4,7 +4,9 @@ package services_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,18 +18,57 @@ import (
 	"github.com/hirerelay/hirerelay/internal/services"
 )
 
+func newExportService(folder string) *services.ExportService {
+	return services.NewExportService(slog.New(slog.DiscardHandler), folder)
+}
+
 func TestExportService_WriteCV(t *testing.T) {
 	t.Parallel()
 
 	application := domain.Application{ID: 7, JobID: 3, CV: "# Maria Ivanova\n\n- Go"}
 	job := domain.Job{ID: 3, Company: "Acme", Title: "Go Developer"}
 
+	t.Run("logs the path and the size of the file, but not its text", func(t *testing.T) {
+		t.Parallel()
+
+		var log bytes.Buffer
+
+		exportService := services.NewExportService(slog.New(slog.NewJSONHandler(&log, nil)), t.TempDir())
+
+		path, err := exportService.WriteCV(t.Context(), application, job, "Maria Ivanova")
+		if err != nil {
+			t.Fatalf("WriteCV: %v", err)
+		}
+
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat: %v", err)
+		}
+
+		var line struct {
+			Msg   string `json:"msg"`
+			Path  string `json:"path"`
+			Bytes int64  `json:"bytes"`
+		}
+		if err := json.Unmarshal(log.Bytes(), &line); err != nil {
+			t.Fatalf("log %q: %v", log.String(), err)
+		}
+
+		if line.Msg != "exported" || line.Path != path || line.Bytes != info.Size() {
+			t.Errorf("log = %+v, want exported %s with %d bytes", line, path, info.Size())
+		}
+
+		if strings.Contains(log.String(), "- Go") || strings.Count(log.String(), "\n") != 1 {
+			t.Errorf("log = %q, want one line without the CV", log.String())
+		}
+	})
+
 	t.Run("writes the PDF into the folder of the application, named after the user", func(t *testing.T) {
 		t.Parallel()
 
 		folder := t.TempDir()
 
-		path, err := services.NewExportService(folder).WriteCV(t.Context(), application, job, "Maria Ivanova")
+		path, err := newExportService(folder).WriteCV(t.Context(), application, job, "Maria Ivanova")
 		if err != nil {
 			t.Fatalf("WriteCV: %v", err)
 		}
@@ -58,7 +99,7 @@ func TestExportService_WriteCV(t *testing.T) {
 	t.Run("a new export replaces the file and leaves no temporary file", func(t *testing.T) {
 		t.Parallel()
 
-		exportService := services.NewExportService(t.TempDir())
+		exportService := newExportService(t.TempDir())
 
 		first, err := exportService.WriteCV(t.Context(), application, job, "Maria Ivanova")
 		if err != nil {
@@ -93,7 +134,7 @@ func TestExportService_WriteCV(t *testing.T) {
 		folder := t.TempDir()
 		hostile := domain.Job{ID: 3, Company: "../../etc", Title: "Dev\x1b[31m/ops: *lead*?"}
 
-		path, err := services.NewExportService(folder).WriteCV(t.Context(), application, hostile, " ../Maria ")
+		path, err := newExportService(folder).WriteCV(t.Context(), application, hostile, " ../Maria ")
 		if err != nil {
 			t.Fatalf("WriteCV: %v", err)
 		}
@@ -107,7 +148,7 @@ func TestExportService_WriteCV(t *testing.T) {
 	t.Run("without a name in the profile the file is CV.pdf", func(t *testing.T) {
 		t.Parallel()
 
-		path, err := services.NewExportService(t.TempDir()).WriteCV(t.Context(), application, job, "")
+		path, err := newExportService(t.TempDir()).WriteCV(t.Context(), application, job, "")
 		if err != nil {
 			t.Fatalf("WriteCV: %v", err)
 		}
@@ -123,7 +164,7 @@ func TestExportService_WriteCV(t *testing.T) {
 		empty := application
 		empty.CV = " \n"
 
-		_, err := services.NewExportService(t.TempDir()).WriteCV(t.Context(), empty, job, "Maria")
+		_, err := newExportService(t.TempDir()).WriteCV(t.Context(), empty, job, "Maria")
 		if !errors.Is(err, services.ErrNoCV) {
 			t.Fatalf("err = %v, want ErrNoCV", err)
 		}
@@ -135,7 +176,7 @@ func TestExportService_WriteCV(t *testing.T) {
 		emoji := application
 		emoji.CV = "# Maria 🚀"
 
-		_, err := services.NewExportService(t.TempDir()).WriteCV(t.Context(), emoji, job, "Maria")
+		_, err := newExportService(t.TempDir()).WriteCV(t.Context(), emoji, job, "Maria")
 		if !errors.Is(err, render.ErrMissingCharacters) {
 			t.Fatalf("err = %v, want ErrMissingCharacters", err)
 		}
@@ -144,7 +185,7 @@ func TestExportService_WriteCV(t *testing.T) {
 	t.Run("without an export folder the error tells how to give one", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := services.NewExportService("").WriteCV(t.Context(), application, job, "Maria")
+		_, err := newExportService("").WriteCV(t.Context(), application, job, "Maria")
 		if !errors.Is(err, services.ErrNoExportFolder) || !strings.Contains(err.Error(), "HIRERELAY_EXPORT_DIR") {
 			t.Fatalf("err = %v, want ErrNoExportFolder that names HIRERELAY_EXPORT_DIR", err)
 		}

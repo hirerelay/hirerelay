@@ -4,10 +4,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"os/exec"
+	"runtime"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,6 +20,7 @@ import (
 	"github.com/hirerelay/hirerelay/internal/db"
 	"github.com/hirerelay/hirerelay/internal/guidance"
 	"github.com/hirerelay/hirerelay/internal/harness"
+	"github.com/hirerelay/hirerelay/internal/logging"
 	"github.com/hirerelay/hirerelay/internal/mcp"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
@@ -37,13 +41,19 @@ import (
 const requestTimeout = time.Minute
 
 // ResourceProvider makes the parts of one run when a command asks for them. The repositories, the services and the
-// parts that use them need OpenDatabase first.
+// parts that use them need OpenDatabase first, and OpenLog before it.
 type ResourceProvider struct {
-	cfg    config.Config
-	stdin  io.Reader
-	stdout io.Writer
-	logger *slog.Logger
+	cfg     config.Config
+	stdin   io.Reader
+	stdout  io.Writer
+	stderr  io.Writer
+	session string
+	calls   *logging.Calls
+	logger  *slog.Logger
 
+	logFile  *os.File
+	command  string
+	started  time.Time
 	database *db.Database
 
 	httpClient       *http.Client
@@ -96,13 +106,56 @@ type ResourceProvider struct {
 	exportApplicationCommand *commands.ExportApplicationCommand
 }
 
-func NewResourceProvider(cfg config.Config, stdin io.Reader, stdout, stderr io.Writer) *ResourceProvider {
+// NewResourceProvider logs only to stderr until OpenLog. The calls number the tool calls of the MCP server.
+func NewResourceProvider(
+	cfg config.Config, calls *logging.Calls, stdin io.Reader, stdout, stderr io.Writer,
+) *ResourceProvider {
+	session := logging.NewSessionID()
+
 	return &ResourceProvider{
-		cfg:    cfg,
-		stdin:  stdin,
-		stdout: stdout,
-		logger: slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: cfg.LogLevel})),
+		cfg:     cfg,
+		stdin:   stdin,
+		stdout:  stdout,
+		stderr:  stderr,
+		session: session,
+		calls:   calls,
+		logger:  logging.New(session, cfg.LogLevel, stderr),
 	}
+}
+
+// OpenLog makes the logger write to the log file too, and logs the start of the command. It runs one time per run and
+// before OpenDatabase, so that the log shows the migrations. If the file does not open, the command goes on and logs
+// only to stderr.
+func (rp *ResourceProvider) OpenLog(ctx context.Context, command string) {
+	if rp.logFile != nil {
+		return
+	}
+
+	rotateErr := logging.Rotate(rp.cfg.LogPath, logging.RotateSize)
+
+	file, err := logging.OpenFile(rp.cfg.LogPath)
+	if err != nil {
+		rp.logger.WarnContext(ctx, "the log file did not open; logging only to stderr", "error", err)
+		return
+	}
+
+	rp.logFile = file
+	rp.logger = logging.NewWithFile(rp.session, rp.cfg.LogLevel, rp.stderr, file)
+	rp.command = command
+	rp.started = time.Now()
+
+	if rotateErr != nil {
+		rp.logger.WarnContext(ctx, "the log file did not rotate", "error", rotateErr)
+	}
+
+	rp.logger.InfoContext(ctx, "command started",
+		"command", command,
+		"version", version.String(),
+		"platform", runtime.GOOS+"/"+runtime.GOARCH,
+		"pid", os.Getpid(),
+		"db", rp.cfg.DBPath,
+		"export_dir", rp.cfg.ExportDir,
+	)
 }
 
 // OpenDatabase opens the database one time per run. If necessary, it creates and migrates the database.
@@ -335,7 +388,7 @@ func (rp *ResourceProvider) JobUseCase() *usecases.JobUseCase {
 
 func (rp *ResourceProvider) ExportService() *services.ExportService {
 	if rp.exportService == nil {
-		rp.exportService = services.NewExportService(rp.cfg.ExportDir)
+		rp.exportService = services.NewExportService(rp.logger, rp.cfg.ExportDir)
 	}
 
 	return rp.exportService
@@ -395,7 +448,7 @@ func (rp *ResourceProvider) MCPServer() *mcpsdk.Server {
 			rp.ProfileService(),
 			rp.ApplicationUseCase(),
 		)
-		rp.mcpServer = mcp.NewServer(rp.logger, version.String(), registry)
+		rp.mcpServer = mcp.NewServer(rp.logger, rp.calls, version.String(), registry)
 	}
 
 	return rp.mcpServer
@@ -412,7 +465,7 @@ func (rp *ResourceProvider) InitCommand() *commands.InitCommand {
 func (rp *ResourceProvider) DoctorCommand() *commands.DoctorCommand {
 	if rp.doctorCommand == nil {
 		rp.doctorCommand = commands.NewDoctorCommand(
-			rp.cfg.DBPath, db.LatestSchemaVersion(), version.String(), rp.openDatabase, rp.stdout)
+			rp.cfg.DBPath, rp.cfg.LogPath, db.LatestSchemaVersion(), version.String(), rp.openDatabase, rp.stdout)
 	}
 
 	return rp.doctorCommand
@@ -529,12 +582,26 @@ func runCommand(ctx context.Context, name string, args ...string) ([]byte, error
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
-func (rp *ResourceProvider) Close() error {
-	if rp.database == nil {
-		return nil
+// Finish logs the end of the command with its error, then closes the database and the log file.
+func (rp *ResourceProvider) Finish(ctx context.Context, commandErr error) error {
+	var closeErr error
+
+	if rp.database != nil {
+		closeErr = rp.database.Close()
 	}
 
-	return rp.database.Close()
+	if rp.logFile == nil {
+		return closeErr
+	}
+
+	attrs := []any{"command", rp.command, "duration_ms", time.Since(rp.started).Milliseconds()}
+	if err := errors.Join(commandErr, closeErr); err != nil {
+		attrs = append(attrs, "error", err)
+	}
+
+	rp.logger.InfoContext(ctx, "command finished", attrs...)
+
+	return errors.Join(closeErr, rp.logFile.Close())
 }
 
 func (rp *ResourceProvider) ApplicationsCommand() *commands.ApplicationsCommand {

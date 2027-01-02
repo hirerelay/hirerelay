@@ -15,9 +15,10 @@ import (
 var ErrDoctorFailed = errors.New("doctor found problems")
 
 // DoctorCommand checks the installation. It does not change what it checks. If the database does not exist,
-// DoctorCommand reports it and does not create it.
+// DoctorCommand reports it and does not create it. It shows where the log file is, for a bug report.
 type DoctorCommand struct {
 	dbPath       string
+	logPath      string
 	latestSchema int
 	version      string
 	open         OpenDatabaseFunc
@@ -25,14 +26,25 @@ type DoctorCommand struct {
 }
 
 func NewDoctorCommand(
-	dbPath string, latestSchema int, version string, open OpenDatabaseFunc, out io.Writer,
+	dbPath, logPath string, latestSchema int, version string, open OpenDatabaseFunc, out io.Writer,
 ) *DoctorCommand {
-	return &DoctorCommand{dbPath: dbPath, latestSchema: latestSchema, version: version, open: open, out: out}
+	return &DoctorCommand{
+		dbPath: dbPath, logPath: logPath, latestSchema: latestSchema, version: version, open: open, out: out,
+	}
 }
 
 func (c *DoctorCommand) Run(ctx context.Context) error {
 	r := &report{printer: printer{out: c.out}}
 	r.printf("hirerelay %s (%s, %s/%s)\n", c.version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+
+	switch info, err := os.Stat(c.logPath); {
+	case errors.Is(err, fs.ErrNotExist):
+		r.pass("log", "no log yet; it will be at %s", c.logPath)
+	case err != nil:
+		r.fail("log", "%v", err)
+	default:
+		r.pass("log", "%s (JSON Lines, %s)", c.logPath, readableSize(info.Size()))
+	}
 
 	if _, err := os.Stat(c.dbPath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -74,6 +86,19 @@ func (c *DoctorCommand) Run(ctx context.Context) error {
 	}
 
 	return r.result()
+}
+
+func readableSize(size int64) string {
+	const kilobyte, megabyte = 1 << 10, 1 << 20
+
+	switch {
+	case size >= megabyte:
+		return fmt.Sprintf("%.1f MB", float64(size)/megabyte)
+	case size >= kilobyte:
+		return fmt.Sprintf("%.1f KB", float64(size)/kilobyte)
+	default:
+		return fmt.Sprintf("%d bytes", size)
+	}
 }
 
 type report struct {

@@ -4,6 +4,7 @@ package usecases_test
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func newFixture(t *testing.T) fixture {
 	source.AddCareerPage("acme", "Acme", testsupport.FakePosting("7", "Go Developer"))
 	sourceService := services.NewSourceService(source)
 	exportFolder := t.TempDir()
-	exportService := services.NewExportService(exportFolder)
+	exportService := services.NewExportService(slog.New(slog.DiscardHandler), exportFolder)
 
 	return fixture{
 		source:             source,

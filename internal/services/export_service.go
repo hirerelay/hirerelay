@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,13 +32,14 @@ var (
 )
 
 // ExportService owns the export folder: it writes the files that the user sends, such as the PDF of a CV. Each
-// application gets its own folder in it.
+// application gets its own folder in it. It logs the path and the size of each file that it writes.
 type ExportService struct {
+	logger *slog.Logger
 	folder string
 }
 
-func NewExportService(folder string) *ExportService {
-	return &ExportService{folder: folder}
+func NewExportService(logger *slog.Logger, folder string) *ExportService {
+	return &ExportService{logger: logger, folder: folder}
 }
 
 // WriteCV renders the CV of an application as a PDF and gives the path of the file. The file is named after the user,
@@ -75,6 +77,8 @@ func (s *ExportService) WriteCV(
 	if err := replaceFile(path, data); err != nil {
 		return "", exportFolderError(err, folder)
 	}
+
+	s.logger.InfoContext(ctx, "exported", "path", path, "bytes", len(data))
 
 	return path, nil
 }

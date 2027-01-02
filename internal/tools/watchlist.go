@@ -69,8 +69,9 @@ func watchCompanyTool(watchlistUseCase WatchlistUseCase) Tool {
 			"https://jobs.lever.co/acme, https://jobs.eu.lever.co/acme or https://jobs.ashbyhq.com/acme, or " +
 			"source:slug, such as greenhouse:acme, lever:acme, lever-eu:acme or ashby:acme. hirerelay checks " +
 			"that the career page exists. Adding a career page again changes nothing.",
-		SideEffect: SideEffectLocal,
-		OpenWorld:  true,
+		SideEffect:   SideEffectLocal,
+		LoggedInputs: []string{"address"},
+		OpenWorld:    true,
 	}, watchCompany)
 }
 
@@ -93,7 +94,8 @@ func unwatchCompanyTool(watchlistService WatchlistService) Tool {
 		Title: "Stop watching a company",
 		Description: "Remove a career page from the watchlist. The saved jobs of the career page stay. " +
 			"The result is the watchlist after the change.",
-		SideEffect: SideEffectLocal,
+		SideEffect:   SideEffectLocal,
+		LoggedInputs: []string{"id"},
 	}, unwatchCompany)
 }
 

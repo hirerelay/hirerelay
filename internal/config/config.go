@@ -14,14 +14,17 @@ import (
 )
 
 const (
-	appName    = "hirerelay"
-	dbFileName = "hirerelay.db"
+	appName     = "hirerelay"
+	dbFileName  = "hirerelay.db"
+	logFileName = "hirerelay.log"
 )
 
 // Config is the validated configuration of one run. ExportDir is empty when the user has no home folder and gives no
-// folder: then an export fails and tells how to give one.
+// folder: then an export fails and tells how to give one. LogPath is in the folder of the database, and LogLevel is
+// the level of stderr.
 type Config struct {
 	DBPath    string
+	LogPath   string
 	ExportDir string
 	LogLevel  slog.Level
 }
@@ -48,6 +51,7 @@ func Load(dbPath, exportDir string, verbose bool) (Config, error) {
 	}
 
 	cfg.DBPath = abs
+	cfg.LogPath = filepath.Join(filepath.Dir(abs), logFileName)
 
 	if cfg.ExportDir == "" {
 		home, _ := os.UserHomeDir()

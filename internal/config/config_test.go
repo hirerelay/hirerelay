@@ -126,6 +126,21 @@ func TestLoad(t *testing.T) {
 		}
 	})
 
+	t.Run("the log file is next to the database", func(t *testing.T) {
+		t.Parallel()
+
+		dbPath := filepath.Join(t.TempDir(), "data", "jobs.db")
+
+		cfg, err := Load(dbPath, "", false)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+
+		if want := filepath.Join(filepath.Dir(dbPath), "hirerelay.log"); cfg.LogPath != want {
+			t.Fatalf("LogPath = %q, want %q", cfg.LogPath, want)
+		}
+	})
+
 	t.Run("verbose lowers the log level to debug", func(t *testing.T) {
 		t.Parallel()
 
