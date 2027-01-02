@@ -95,7 +95,8 @@ func TestDoctor(t *testing.T) {
 			t.Fatalf("doctor reported a failure:\n%s", out)
 		}
 
-		for _, want := range []string{"database", "schema", "journal", "wal", "writable"} {
+		wants := []string{"database", "schema", "journal", "wal", "writable", logPathOf(path), "JSON Lines"}
+		for _, want := range wants {
 			if !strings.Contains(out, want) {
 				t.Errorf("output lacks %q:\n%s", want, out)
 			}
@@ -114,6 +115,10 @@ func TestDoctor(t *testing.T) {
 
 		if !strings.Contains(out, "hirerelay init") {
 			t.Errorf("output doesn't point to init:\n%s", out)
+		}
+
+		if !strings.Contains(out, "no log yet") {
+			t.Errorf("output doesn't say that there is no log:\n%s", out)
 		}
 
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {

@@ -26,12 +26,15 @@ const (
 var ErrInvalidArguments = errors.New("invalid arguments")
 
 // Tool is one action that an agent can call. OpenWorld tells that the tool reads from sites outside this computer.
+// LoggedInputs names the input fields that the log shows, such as IDs and names. The other fields, such as the text of
+// a CV, never go into the log.
 type Tool struct {
 	Name         string
 	Title        string
 	Description  string
 	SideEffect   SideEffect
 	OpenWorld    bool
+	LoggedInputs []string
 	InputSchema  *jsonschema.Schema
 	OutputSchema *jsonschema.Schema
 	Call         CallFunc

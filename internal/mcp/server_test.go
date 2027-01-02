@@ -3,11 +3,14 @@
 package mcp_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +18,7 @@ import (
 
 	"github.com/hirerelay/hirerelay/internal/db"
 	"github.com/hirerelay/hirerelay/internal/domain"
+	"github.com/hirerelay/hirerelay/internal/logging"
 	"github.com/hirerelay/hirerelay/internal/mcp"
 	"github.com/hirerelay/hirerelay/internal/repositories"
 	"github.com/hirerelay/hirerelay/internal/services"
@@ -39,13 +43,50 @@ type job struct {
 func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) {
 	t.Helper()
 
-	logger := slog.New(slog.DiscardHandler)
+	return connectWithLogger(t, slog.New(slog.DiscardHandler))
+}
+
+func connectWithLogger(t *testing.T, logger *slog.Logger) (*mcpsdk.ClientSession, *repositories.JobRepository) {
+	t.Helper()
+
 	dbPath := filepath.Join(t.TempDir(), "hirerelay.db")
 
 	database, err := db.Open(t.Context(), logger, dbPath)
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
+
+	registry, repository := newRegistry(t, logger, database)
+	server := mcp.NewServer(logger, &logging.Calls{}, "test", registry)
+	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
+
+	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
+	if err != nil {
+		t.Fatalf("connect server: %v", err)
+	}
+
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test-client", Version: "1"}, nil)
+	addSkillMethods(t, client)
+
+	session, err := client.Connect(t.Context(), clientTransport, nil)
+	if err != nil {
+		t.Fatalf("connect client: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_ = session.Close()
+		_ = serverSession.Wait()
+
+		if err := database.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
+
+	return session, repository
+}
+
+func newRegistry(t *testing.T, logger *slog.Logger, database *db.Database) ([]tools.Tool, *repositories.JobRepository) {
+	t.Helper()
 
 	repository := repositories.NewJobRepository(database)
 	careerPageRepository := repositories.NewCareerPageRepository(database)
@@ -76,34 +117,10 @@ func connect(t *testing.T) (*mcpsdk.ClientSession, *repositories.JobRepository) 
 		savedSearchUseCase,
 		profileService,
 		usecases.NewApplicationUseCase(
-			applicationService, jobService, profileService, services.NewExportService(t.TempDir())),
+			applicationService, jobService, profileService, services.NewExportService(logger, t.TempDir())),
 	)
-	server := mcp.NewServer(logger, "test", registry)
-	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
 
-	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
-	if err != nil {
-		t.Fatalf("connect server: %v", err)
-	}
-
-	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test-client", Version: "1"}, nil)
-	addSkillMethods(t, client)
-
-	session, err := client.Connect(t.Context(), clientTransport, nil)
-	if err != nil {
-		t.Fatalf("connect client: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_ = session.Close()
-		_ = serverSession.Wait()
-
-		if err := database.Close(); err != nil {
-			t.Errorf("close database: %v", err)
-		}
-	})
-
-	return session, repository
+	return registry, repository
 }
 
 func addJob(t *testing.T, repository *repositories.JobRepository, title string) int64 {
@@ -507,4 +524,89 @@ func TestServer(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestServer_log(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a tool call logs the allowed input fields and never the text of a document", func(t *testing.T) {
+		t.Parallel()
+
+		var log bytes.Buffer
+
+		session, repository := connectWithLogger(t, slog.New(slog.NewJSONHandler(&log, nil)))
+		jobID := addJob(t, repository, "Go Developer")
+		arguments := fmt.Sprintf(
+			`{"job_id": %d, "channel": "email", "recipient": "hr@example.com", "cv": "# Secret CV", "letter": "Dear"}`,
+			jobID)
+		call(t, session, "save_application", arguments)
+
+		var line struct {
+			Msg      string         `json:"msg"`
+			Tool     string         `json:"tool"`
+			Class    string         `json:"class"`
+			Input    map[string]any `json:"input"`
+			Duration *int64         `json:"duration_ms"`
+		}
+		for text := range strings.Lines(log.String()) {
+			if strings.Contains(text, `"msg":"tool call"`) {
+				if err := json.Unmarshal([]byte(text), &line); err != nil {
+					t.Fatalf("log line %q: %v", text, err)
+				}
+			}
+		}
+
+		want := map[string]any{"job_id": float64(jobID), "channel": "email"}
+		if line.Tool != "save_application" || line.Class != "local" || line.Duration == nil ||
+			!maps.Equal(line.Input, want) {
+			t.Errorf("log line = %+v, want save_application, local, a duration and input %v", line, want)
+		}
+
+		for _, private := range []string{"Secret CV", "Dear", "hr@example.com"} {
+			if strings.Contains(log.String(), private) {
+				t.Errorf("log has %q:\n%s", private, log.String())
+			}
+		}
+	})
+
+	t.Run("a failed tool call logs its error", func(t *testing.T) {
+		t.Parallel()
+
+		var log bytes.Buffer
+
+		session, _ := connectWithLogger(t, slog.New(slog.NewJSONHandler(&log, nil)))
+		call(t, session, "get_job", `{"id": 42}`)
+
+		if !strings.Contains(log.String(), `"tool":"get_job"`) || !strings.Contains(log.String(), `"error":"job 42`) {
+			t.Errorf("log = %s, want the get_job call with its error", log.String())
+		}
+	})
+}
+
+func TestRegistry_loggedInputs(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler)
+
+	database, err := db.Open(t.Context(), logger, filepath.Join(t.TempDir(), "hirerelay.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+
+	t.Cleanup(func() { _ = database.Close() })
+
+	registry, _ := newRegistry(t, logger, database)
+	private := []string{"cv", "letter", "recipient", "description", "note", "query"}
+
+	for _, tool := range registry {
+		for _, name := range tool.LoggedInputs {
+			if _, ok := tool.InputSchema.Properties[name]; !ok {
+				t.Errorf("%s logs %q, which is not an input field", tool.Name, name)
+			}
+
+			if slices.Contains(private, name) {
+				t.Errorf("%s logs %q, which can hold personal text", tool.Name, name)
+			}
+		}
+	}
 }

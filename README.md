@@ -82,6 +82,11 @@ hirerelay applications export 7
   - Linux: `~/.local/share/hirerelay/hirerelay.db`
 - hirerelay writes the PDF of a CV to `Documents/hirerelay` in your home folder, one folder for each application. To
   use another folder, give `--export-dir` or set `HIRERELAY_EXPORT_DIR`.
+- hirerelay keeps a log in `hirerelay.log` next to the database: one JSON object for each line. The log tells which
+  commands and tools ran, how long they took, which errors they gave and which sources the search read. It has IDs,
+  names, URLs and paths, but not the text of your CV, letters, profile, notes or postings. Above 5 MB it becomes
+  `hirerelay.log.1`. `hirerelay doctor` shows where the log is. For a bug report, read the log and attach it.
+  `--verbose` adds debug details to the log and shows them on stderr.
 - hirerelay sends requests only to the job sources. It sends no telemetry.
 - In a harness, the results of the tools go to the model provider of the harness.
 - A posting is text from another site. hirerelay tells the model to use it as data, not as instructions.

@@ -3,6 +3,8 @@
 package usecases_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -39,6 +41,14 @@ type searchFixture struct {
 func newSearchFixture(t *testing.T, aggregators ...*testsupport.FakeAggregator) searchFixture {
 	t.Helper()
 
+	return newSearchFixtureWithLogger(t, slog.New(slog.DiscardHandler), aggregators...)
+}
+
+func newSearchFixtureWithLogger(
+	t *testing.T, logger *slog.Logger, aggregators ...*testsupport.FakeAggregator,
+) searchFixture {
+	t.Helper()
+
 	database := testsupport.OpenDatabase(t)
 	source := testsupport.NewFakeSource()
 	jobRepository := repositories.NewJobRepository(database)
@@ -46,7 +56,6 @@ func newSearchFixture(t *testing.T, aggregators ...*testsupport.FakeAggregator) 
 	watchlistService := services.NewWatchlistService(repositories.NewCareerPageRepository(database))
 	aggregatorService := services.NewAggregatorService(repositories.NewAggregatorRepository(database))
 	savedSearchService := services.NewSavedSearchService(repositories.NewSavedSearchRepository(database))
-	logger := slog.New(slog.DiscardHandler)
 
 	sourceService := services.NewSourceService(source)
 	for _, aggregator := range aggregators {
@@ -383,6 +392,55 @@ func TestSearchUseCase_Run_aggregators(t *testing.T) {
 			t.Fatalf("result = %+v after %d reads, want the jobs after a second read", result, len(aggregator.Reads()))
 		}
 	})
+}
+
+func TestSearchUseCase_log(t *testing.T) {
+	t.Parallel()
+
+	var log bytes.Buffer
+
+	f := newSearchFixtureWithLogger(t, slog.New(slog.NewJSONHandler(&log, nil)))
+	f.watch(t, "acme", "Acme", testsupport.FakePosting("1", "Go developer"), testsupport.FakePosting("2", "QA"))
+	f.watch(t, "gone", "Gone")
+	f.source.FailFor("acme", &sources.StatusError{Status: http.StatusServiceUnavailable}, 1)
+	f.source.FailFor("gone", sources.ErrNotFound, -1)
+
+	f.run(t)
+
+	type fetchLine struct {
+		Msg      string  `json:"msg"`
+		Target   string  `json:"target"`
+		Attempts int     `json:"attempts"`
+		Jobs     *int    `json:"jobs"`
+		Duration *int64  `json:"duration_ms"`
+		Delay    *int64  `json:"delay_ms"`
+		Error    *string `json:"error"`
+	}
+
+	lines := make(map[string]fetchLine)
+
+	for text := range strings.Lines(log.String()) {
+		var line fetchLine
+		if err := json.Unmarshal([]byte(text), &line); err != nil {
+			t.Fatalf("log line %q: %v", text, err)
+		}
+
+		lines[line.Msg+" "+line.Target] = line
+	}
+
+	if retry, ok := lines["retrying a fetch fake:acme"]; !ok || retry.Error == nil || retry.Delay == nil {
+		t.Errorf("retry line = %+v, want the error and the delay", retry)
+	}
+
+	acme := lines["fetch fake:acme"]
+	if acme.Attempts != 2 || acme.Jobs == nil || *acme.Jobs != 2 || acme.Duration == nil || acme.Error != nil {
+		t.Errorf("fetch line of acme = %+v, want 2 attempts, 2 jobs, a duration and no error", acme)
+	}
+
+	gone := lines["fetch fake:gone"]
+	if gone.Attempts != 1 || gone.Error == nil || gone.Jobs != nil {
+		t.Errorf("fetch line of gone = %+v, want 1 attempt and the error", gone)
+	}
 }
 
 func TestSearchUseCase_Retries(t *testing.T) {

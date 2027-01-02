@@ -211,7 +211,7 @@ func pingWithRetry(ctx context.Context, logger *slog.Logger, pool *sql.DB) error
 	delays.MaxInterval = 250 * time.Millisecond
 
 	logRetry := func(_ error, next time.Duration) {
-		logger.DebugContext(ctx, "database busy while opening, retrying", "delay", next)
+		logger.InfoContext(ctx, "database busy while opening, retrying", "delay_ms", next.Milliseconds())
 	}
 
 	_, err := backoff.Retry(ctx, ping,
@@ -268,7 +268,7 @@ func (d *Database) migrate(ctx context.Context, logger *slog.Logger) error {
 				return fmt.Errorf("apply migration %04d_%s: %w", m.version, m.name, err)
 			}
 
-			logger.DebugContext(ctx, "applied migration", "version", m.version, "name", m.name)
+			logger.InfoContext(ctx, "applied migration", "version", m.version, "name", m.name)
 		}
 
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", latest)); err != nil {

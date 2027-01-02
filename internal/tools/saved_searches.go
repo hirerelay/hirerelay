@@ -108,7 +108,8 @@ func saveSearchTool(savedSearchService SavedSearchService) Tool {
 			"the skills, languages and industries in keywords: a posting tells them in its description. " +
 			"Use only the conditions that the user asked for. Saving a search with the name of a saved search " +
 			"replaces it.",
-		SideEffect: SideEffectLocal,
+		SideEffect:   SideEffectLocal,
+		LoggedInputs: []string{"name"},
 	}, saveSearch)
 	properties := tool.InputSchema.Properties
 	properties["titles"].Description = "phrases; the title contains one of them, such as product manager"
@@ -136,10 +137,12 @@ func deleteSearchTool(savedSearchUseCase SavedSearchUseCase) Tool {
 	}
 
 	return mustNewTool(Tool{
-		Name:        "delete_search",
-		Title:       "Delete a saved search",
-		Description: "Remove a saved search. The jobs stay. The result is the list of saved searches after the change.",
-		SideEffect:  SideEffectLocal,
+		Name:  "delete_search",
+		Title: "Delete a saved search",
+		Description: "Remove a saved search. The jobs stay. " +
+			"The result is the list of saved searches after the change.",
+		SideEffect:   SideEffectLocal,
+		LoggedInputs: []string{"name"},
 	}, deleteSearch)
 }
 

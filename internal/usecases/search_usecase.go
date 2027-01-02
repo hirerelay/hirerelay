@@ -293,15 +293,18 @@ func (u *SearchUseCase) readAggregator(
 	return AggregatorResult{Aggregator: aggregator, Found: len(fetched), Kept: len(kept), New: newJobs}, nil
 }
 
-// fetchWithRetry calls fetch again after the errors that can go away, as FetchPolicy tells. The target names what fetch
-// reads in the log.
+// fetchWithRetry calls fetch again after the errors that can go away, as FetchPolicy tells. It logs each retry and the
+// result, and the target names what fetch reads in the log.
 func (u *SearchUseCase) fetchWithRetry(
 	ctx context.Context,
 	target string,
 	fetch func() ([]domain.FetchedJob, error),
 ) ([]domain.FetchedJob, error) {
+	attempts := 0
 	attempt := func() ([]domain.FetchedJob, error) {
+		attempts++
 		fetched, err := fetch()
+
 		return fetched, retryDecision(err)
 	}
 
@@ -310,8 +313,10 @@ func (u *SearchUseCase) fetchWithRetry(
 	delays.Multiplier = u.policy.Multiplier
 
 	logRetry := func(err error, next time.Duration) {
-		u.logger.DebugContext(ctx, "retrying a fetch", "target", target, "error", err, "delay", next)
+		u.logger.InfoContext(ctx, "retrying a fetch", "target", target, "error", err, "delay_ms", next.Milliseconds())
 	}
+
+	started := time.Now()
 
 	fetched, err := backoff.Retry(ctx, attempt,
 		backoff.WithBackOff(delays),
@@ -320,10 +325,21 @@ func (u *SearchUseCase) fetchWithRetry(
 		backoff.WithNotify(logRetry),
 	)
 	if retryErr := backoff.AsRetryError(err); retryErr != nil {
-		return nil, retryErr.LastErr
+		fetched, err = nil, retryErr.LastErr
 	}
 
+	u.logger.InfoContext(ctx, "fetch", fetchAttrs(target, attempts, time.Since(started), len(fetched), err)...)
+
 	return fetched, err
+}
+
+func fetchAttrs(target string, attempts int, duration time.Duration, jobs int, err error) []any {
+	attrs := []any{"target", target, "attempts", attempts, "duration_ms", duration.Milliseconds()}
+	if err != nil {
+		return append(attrs, "error", err)
+	}
+
+	return append(attrs, "jobs", jobs)
 }
 
 // retryDecision marks as permanent the errors that a next attempt cannot fix. A 429 or 5xx status and a network error

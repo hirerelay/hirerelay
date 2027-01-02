@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -14,18 +15,30 @@ import (
 	"github.com/hirerelay/hirerelay/internal/config"
 	"github.com/hirerelay/hirerelay/internal/domain"
 	"github.com/hirerelay/hirerelay/internal/harness"
+	"github.com/hirerelay/hirerelay/internal/logging"
 	"github.com/hirerelay/hirerelay/internal/mcp"
 	"github.com/hirerelay/hirerelay/internal/services"
 	"github.com/hirerelay/hirerelay/internal/version"
 )
 
-// Run does the CLI command in args. It writes the command output to stdout and the logs to stderr. The mcp command
-// reads stdin, and the add command reads it for --description -.
+// Run does the CLI command in args. It writes the command output to stdout and the logs to stderr. A command that
+// uses the database also writes the logs to the log file next to it. The mcp command reads stdin, and the add command
+// reads it for --description -.
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	var rp *ResourceProvider
 
-	openDatabase := func(ctx context.Context, _ *cli.Command) (context.Context, error) {
+	calls := &logging.Calls{}
+	ctx = calls.Start(ctx)
+
+	openLog := func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
+		rp.OpenLog(ctx, commandName(cmd))
+		return ctx, nil
+	}
+
+	openDatabase := func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
+		rp.OpenLog(ctx, commandName(cmd))
 		_, err := rp.OpenDatabase(ctx)
+
 		return ctx, err
 	}
 
@@ -59,21 +72,15 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				return ctx, err
 			}
 
-			rp = NewResourceProvider(cfg, stdin, stdout, stderr)
+			rp = NewResourceProvider(cfg, calls, stdin, stdout, stderr)
 
 			return ctx, nil
 		},
-		After: func(context.Context, *cli.Command) error {
-			if rp == nil {
-				return nil
-			}
-
-			return rp.Close()
-		},
 		Commands: []*cli.Command{
 			{
-				Name:  "init",
-				Usage: "create the database",
+				Name:   "init",
+				Usage:  "create the database",
+				Before: openLog,
 				Action: func(ctx context.Context, _ *cli.Command) error {
 					return rp.InitCommand().Run(ctx)
 				},
@@ -297,10 +304,28 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		},
 	}
 
-	return root.Run(ctx, args)
+	err := root.Run(ctx, args)
+	if rp == nil {
+		return err
+	}
+
+	return errors.Join(err, rp.Finish(ctx, err))
 }
 
 func leaveExitToMain(context.Context, *cli.Command, error) {}
+
+// commandName gives the names of the command that runs, without the name of the program. A Before hook of a parent
+// command gets the parent, and the name of the subcommand is then its first argument.
+func commandName(cmd *cli.Command) string {
+	for {
+		sub := cmd.Command(cmd.Args().First())
+		if sub == nil {
+			return strings.Join(cmd.Path()[1:], " ")
+		}
+
+		cmd = sub
+	}
+}
 
 func harnessNames() string {
 	names := harness.Names()
